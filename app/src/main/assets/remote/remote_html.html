@@ -1913,45 +1913,57 @@
 
             <div id="sub-acara-saklar" class="sub-panel">
             <div class="card">
-                <span class="card-title">Hardware Saklar Otomatis (Relay WiFi, USB HID &amp; Serial)</span>
-                <div class="grid-2" style="margin-bottom:10px;">
-                    <button id="switchMasterBtn" class="toggle-btn" onclick="toggleSwitchMaster()">⚡ Saklar Otomatis</button>
-                    <select id="switchBoardProfile" onchange="if(this.value==='usb_relay_2'){document.getElementById('switchConnType').value='usb';} renderSwitchChannels(cachedSwitchChannels);">
-                        <option value="usb_relay_2">USB Relay 2-Ch (HID Plug &amp; Play)</option>
-                        <option value="esp32_8">ESP32 (8 Pin)</option>
-                        <option value="wemos_4">Wemos D1 Mini (4 Pin)</option>
-                        <option value="wemos_2">Wemos D1 Mini (2 Pin)</option>
-                    </select>
+                <span class="card-title">Hardware Saklar Otomatis</span>
+                <div style="margin-bottom:10px;">
+                    <button id="switchMasterBtn" class="toggle-btn" style="width:100%;" onclick="toggleSwitchMaster()">⚡ Saklar Otomatis</button>
                 </div>
+                <div id="switchEnabledBody" style="display:none;">
                 <div class="form-group">
-                    <label>Mode Koneksi</label>
-                    <select id="switchConnType">
-                        <option value="wifi">WiFi HTTP Relay</option>
-                        <option value="usb">USB OTG (HID / Serial)</option>
+                    <label>Profil Board</label>
+                    <select id="switchBoardProfile" onchange="updateSwitchHardwareVisibility(); renderSwitchChannels(cachedSwitchChannels);">
+                        <option value="usb_relay">USB Relay (HID Plug &amp; Play • 2 Ch)</option>
+                        <option value="esp32">ESP32 (8 Channel)</option>
+                        <option value="wemos_d1">Wemos D1 (4 Channel)</option>
                     </select>
                 </div>
-                <div class="grid-3">
+                <div id="switchUsbRelayHint" style="display:none;font-size:12px;color:#34d399;margin-bottom:10px;">
+                    Mode Plug &amp; Play aktif (maks 2 channel, tanpa WiFi &amp; tanpa atur baudrate).
+                </div>
+                <div id="switchBoardConnGroup">
                     <div class="form-group">
+                        <label>Mode Koneksi</label>
+                        <select id="switchConnType" onchange="updateSwitchHardwareVisibility();">
+                            <option value="wifi">WiFi HTTP Relay</option>
+                            <option value="usb">USB Serial OTG</option>
+                        </select>
+                    </div>
+                    <div id="switchWifiFields" class="form-group">
                         <label>IP Relay WiFi</label>
-                        <input type="text" id="switchWifiIp" placeholder="192.168.1.50">
+                        <input type="text" id="switchWifiIp" placeholder="192.168.1.250">
                     </div>
-                    <div class="form-group">
-                        <label>Port USB</label>
-                        <input type="text" id="switchUsbPort" placeholder="/dev/ttyUSB0">
-                    </div>
-                    <div class="form-group">
-                        <label>Baud Rate</label>
-                        <input type="number" min="9600" max="115200" id="switchBaudRate" value="9600">
+                    <div id="switchUsbSerialFields" class="grid-2">
+                        <div class="form-group">
+                            <label>Port USB</label>
+                            <input type="text" id="switchUsbPort" placeholder="/dev/ttyUSB0">
+                        </div>
+                        <div class="form-group">
+                            <label>Baud Rate</label>
+                            <input type="number" min="9600" max="115200" id="switchBaudRate" value="9600">
+                        </div>
                     </div>
                 </div>
                 <button class="submit-btn secondary" onclick="saveSwitchConfig()">⚡ SIMPAN HARDWARE SAKLAR</button>
 
                 <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;">
-                <div class="form-group">
-                    <label>Pilih Channel Saklar</label>
-                    <select id="switchChannelSelect" onchange="renderSelectedSwitchEditor()"></select>
+                <div class="grid-2" style="margin-bottom:10px;align-items:end;">
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label>Pilih Channel Saklar</label>
+                        <select id="switchChannelSelect" onchange="renderSelectedSwitchEditor()"></select>
+                    </div>
+                    <button id="addSwitchChannelBtn" class="action-btn accent" onclick="addSwitchChannel()">+ Tambah Channel</button>
                 </div>
                 <div id="switchChannelEditor"></div>
+                </div>
             </div>
             </div>
 
@@ -3317,11 +3329,12 @@
 
                 if (status.switchConfig) {
                     syncToggleFlag('switchMasterBtn', !!status.switchConfig.enabled);
-                    setInputSafely('switchBoardProfile', status.switchConfig.boardProfile || 'esp32_8');
+                    setInputSafely('switchBoardProfile', normalizeBoardProfile(status.switchConfig.boardProfile));
                     setInputSafely('switchConnType', status.switchConfig.connectionType || 'wifi');
-                    setInputSafely('switchWifiIp', status.switchConfig.wifiIp || '192.168.1.50');
+                    setInputSafely('switchWifiIp', status.switchConfig.wifiIp || '192.168.1.250');
                     setInputSafely('switchUsbPort', status.switchConfig.usbPort || '/dev/ttyUSB0');
                     setInputSafely('switchBaudRate', status.switchConfig.baudRate || 9600);
+                    updateSwitchHardwareVisibility();
                     renderSwitchChannels(status.switchConfig.channels || []);
                 }
 
@@ -4039,12 +4052,46 @@
             const next = !(btn?.classList.contains('on'));
             pendingUpdates['switchMasterBtn'] = Date.now();
             btn?.classList.toggle('on', next);
+            updateSwitchHardwareVisibility();
             sendCommand('toggle_switch_master', { enabled: next }, `Saklar Otomatis ${next ? 'Aktif' : 'Nonaktif'}`);
         }
 
+        function normalizeBoardProfile(profile) {
+            const p = String(profile || 'esp32').toLowerCase();
+            if (p === 'usb_relay' || p === 'usb_relay_1' || p === 'usb_relay_2') return 'usb_relay';
+            if (p === 'wemos_d1' || p === 'wemos_4' || p === 'wemos_2' || p === 'wemos') return 'wemos_d1';
+            return 'esp32';
+        }
+
+        function getMaxPinsForProfile(profile) {
+            const p = normalizeBoardProfile(profile);
+            if (p === 'usb_relay') return 2;
+            if (p === 'wemos_d1') return 4;
+            return 8;
+        }
+
+        function updateSwitchHardwareVisibility() {
+            const isEnabled = document.getElementById('switchMasterBtn')?.classList.contains('on');
+            const body = document.getElementById('switchEnabledBody');
+            if (body) body.style.display = isEnabled ? 'block' : 'none';
+            const profile = normalizeBoardProfile(document.getElementById('switchBoardProfile')?.value);
+            const isUsbRelay = profile === 'usb_relay';
+            const connGroup = document.getElementById('switchBoardConnGroup');
+            const hint = document.getElementById('switchUsbRelayHint');
+            if (connGroup) connGroup.style.display = isUsbRelay ? 'none' : 'block';
+            if (hint) hint.style.display = isUsbRelay ? 'block' : 'none';
+            if (!isUsbRelay) {
+                const connType = document.getElementById('switchConnType')?.value || 'wifi';
+                const wifiFields = document.getElementById('switchWifiFields');
+                const usbFields = document.getElementById('switchUsbSerialFields');
+                if (wifiFields) wifiFields.style.display = connType === 'wifi' ? 'block' : 'none';
+                if (usbFields) usbFields.style.display = connType === 'usb' ? 'grid' : 'none';
+            }
+        }
+
         function saveSwitchConfig() {
-            const boardProfile = document.getElementById('switchBoardProfile')?.value || 'esp32_8';
-            const connectionType = (boardProfile === 'usb_relay_2' || boardProfile === 'usb_relay_1')
+            const boardProfile = normalizeBoardProfile(document.getElementById('switchBoardProfile')?.value);
+            const connectionType = boardProfile === 'usb_relay'
                 ? 'usb'
                 : (document.getElementById('switchConnType')?.value || 'wifi');
             sendCommand('toggle_switch_master', {
@@ -4056,19 +4103,19 @@
             }, '⚡ Konfigurasi Hardware Saklar disimpan!');
         }
 
+        function addSwitchChannel() {
+            sendCommand('add_switch_channel', {}, '➕ Channel saklar baru ditambahkan!');
+        }
+
+        function deleteSwitchChannel(id) {
+            sendCommand('delete_switch_channel', { id }, '🗑 Channel saklar dihapus!');
+        }
+
         function testSwitchPin(pin, turnOn) {
             sendCommand('test_switch_pin', { pin, turnOn }, `Pin ${pin} -> ${turnOn ? 'ON' : 'OFF'}`);
         }
 
         let cachedSwitchChannels = [];
-
-        function getMaxPinsForProfile(profile) {
-            const p = String(profile || 'esp32_8').toLowerCase();
-            if (p === 'usb_relay_1') return 1;
-            if (p === 'wemos_2' || p === 'usb_relay_2') return 2;
-            if (p === 'wemos_4') return 4;
-            return 8;
-        }
 
         function renderSwitchChannels(channels) {
             cachedSwitchChannels = channels || [];
@@ -4076,6 +4123,8 @@
             if (!sel) return;
             const maxPins = getMaxPinsForProfile(document.getElementById('switchBoardProfile')?.value);
             const visible = cachedSwitchChannels.filter(ch => ch.pin >= 1 && ch.pin <= maxPins);
+            const addBtn = document.getElementById('addSwitchChannelBtn');
+            if (addBtn) addBtn.style.display = visible.length < maxPins ? 'inline-block' : 'none';
             const prevVal = sel.value;
             sel.innerHTML = visible.map(ch =>
                 `<option value="${escapeHtml(ch.id)}">PIN ${ch.pin} — ${escapeHtml(ch.name)} ${ch.enabled ? '(AKTIF)' : '(OFF)'}</option>`
@@ -4094,7 +4143,7 @@
             if (!sel || !editor) return;
             const ch = cachedSwitchChannels.find(c => c.id === sel.value) || cachedSwitchChannels[0];
             if (!ch) {
-                editor.innerHTML = '';
+                editor.innerHTML = '<div style="font-size:12px;color:var(--text-secondary);">Belum ada channel. Klik "+ Tambah Channel".</div>';
                 return;
             }
             const sched = ch.schedules || {};
@@ -4126,12 +4175,12 @@
                         <div class="list-item-title">${p.label.toUpperCase()}</div>
                         <div class="grid-2">
                             <div class="form-group" style="margin-bottom:0;">
-                                <label>Nyala Sebelum (Mnt)</label>
-                                <input type="number" id="sw-on-${p.id}" value="${onVal}" placeholder="Kosong = nonaktif">
+                                <label>ON Sblm (Mnt)</label>
+                                <input type="number" id="sw-on-${p.id}" value="${onVal}" placeholder="-">
                             </div>
                             <div class="form-group" style="margin-bottom:0;">
-                                <label>Mati Sesudah (Mnt)</label>
-                                <input type="number" id="sw-off-${p.id}" value="${offVal}" placeholder="Kosong = nonaktif">
+                                <label>OFF Ssdh (Mnt)</label>
+                                <input type="number" id="sw-off-${p.id}" value="${offVal}" placeholder="-">
                             </div>
                         </div>
                     </div>
@@ -4141,22 +4190,26 @@
             editor.innerHTML = `
                 <div class="grid-2" style="margin-bottom:10px;align-items:end;">
                     <div class="form-group" style="margin-bottom:0;">
-                        <label>Nama Saklar (PIN ${ch.pin})</label>
+                        <label>Nama Channel</label>
                         <input type="text" id="swChName" value="${escapeHtml(ch.name)}">
                     </div>
-                    <button id="swChEnabledBtn" class="toggle-btn ${ch.enabled ? 'on' : ''}" onclick="this.classList.toggle('on'); this.textContent = this.classList.contains('on') ? '✅ AKTIF: ON' : '⛔ AKTIF: OFF';">
-                        ${ch.enabled ? '✅ AKTIF: ON' : '⛔ AKTIF: OFF'}
-                    </button>
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label>Pin Relay (1-16)</label>
+                        <input type="number" min="1" max="16" id="swChPin" value="${ch.pin}">
+                    </div>
                 </div>
-                <div class="grid-2" style="margin-bottom:10px;">
-                    <button class="action-btn accent" onclick="testSwitchPin(${ch.pin}, true)">▶ TEST PIN ${ch.pin} ON</button>
-                    <button class="action-btn danger" onclick="testSwitchPin(${ch.pin}, false)">⏹ TEST PIN ${ch.pin} OFF</button>
+                <div class="grid-3" style="margin-bottom:10px;">
+                    <button id="swChEnabledBtn" class="toggle-btn ${ch.enabled ? 'on' : ''}" onclick="this.classList.toggle('on'); this.textContent = this.classList.contains('on') ? '✅ AKTIF' : '⛔ OFF';">
+                        ${ch.enabled ? '✅ AKTIF' : '⛔ OFF'}
+                    </button>
+                    <button class="action-btn accent" onclick="testSwitchPin(${ch.pin}, true)">▶ TEST ON</button>
+                    <button class="action-btn danger" onclick="testSwitchPin(${ch.pin}, false)">⏹ TEST OFF</button>
                 </div>
                 <div class="form-group">
                     <label>Mode Pemicu</label>
                     <select id="swChMode" onchange="document.getElementById('swPrayerBox').style.display = this.value === 'prayer' ? 'block' : 'none'; document.getElementById('swStateBox').style.display = this.value === 'state' ? 'block' : 'none';">
                         <option value="prayer" ${ch.triggerMode === 'prayer' ? 'selected' : ''}>Berdasarkan Waktu Sholat</option>
-                        <option value="state" ${ch.triggerMode === 'state' ? 'selected' : ''}>Berdasarkan Status Aplikasi</option>
+                        <option value="state" ${ch.triggerMode === 'state' ? 'selected' : ''}>Berdasarkan Status Layar TV</option>
                     </select>
                 </div>
                 <div id="swPrayerBox" style="display:${ch.triggerMode === 'prayer' ? 'block' : 'none'};">
@@ -4169,7 +4222,7 @@
                             <select id="swChOnState">${makeStateOpts(ch.onState || 'tartil')}</select>
                         </div>
                         <div class="form-group">
-                            <label>Offset ON (Menit)</label>
+                            <label>Delay ON (Mnt)</label>
                             <input type="number" min="-30" max="60" id="swChOnOffset" value="${ch.onStateOffset ?? 0}">
                         </div>
                         <div class="form-group">
@@ -4177,12 +4230,15 @@
                             <select id="swChOffState">${makeStateOpts(ch.offState || 'pelaksanaan_sholat')}</select>
                         </div>
                         <div class="form-group">
-                            <label>Offset OFF (Menit)</label>
+                            <label>Delay OFF (Mnt)</label>
                             <input type="number" min="-30" max="60" id="swChOffOffset" value="${ch.offStateOffset ?? 0}">
                         </div>
                     </div>
                 </div>
-                <button class="submit-btn" onclick="saveSelectedSwitchChannel('${escapeHtml(ch.id)}')">💾 SIMPAN KONFIGURASI PIN ${ch.pin}</button>
+                <div class="grid-2" style="margin-top:10px;">
+                    <button class="submit-btn" onclick="saveSelectedSwitchChannel('${escapeHtml(ch.id)}')">💾 SIMPAN</button>
+                    <button class="action-btn danger" onclick="deleteSwitchChannel('${escapeHtml(ch.id)}')">🗑 HAPUS CHANNEL</button>
+                </div>
             `;
         }
 
@@ -4200,9 +4256,11 @@
                     offOffset: parseNullableInt(`sw-off-${pid}`)
                 };
             });
+            const pinVal = Math.max(1, Math.min(16, parseInt(document.getElementById('swChPin')?.value, 10) || 1));
             sendCommand('update_switch_channel', {
                 id,
                 name: (document.getElementById('swChName')?.value || '').trim(),
+                pin: pinVal,
                 enabled: document.getElementById('swChEnabledBtn')?.classList.contains('on'),
                 triggerMode: document.getElementById('swChMode')?.value || 'prayer',
                 schedules,

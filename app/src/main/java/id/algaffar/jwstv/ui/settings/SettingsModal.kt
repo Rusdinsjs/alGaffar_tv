@@ -1,7 +1,12 @@
 package id.algaffar.jwstv.ui.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +35,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ControlCamera
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -158,19 +164,63 @@ fun SettingsModal(
         contentScrollState.scrollTo(0)
     }
 
+    // Focus target sub-tab AFTER Compose recomposes the new category's tabs
+    var pendingSubTabFocusId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pendingSubTabFocusId, activeCategory.id) {
+        val target = pendingSubTabFocusId ?: return@LaunchedEffect
+        if (activeCategory.tabs.any { it.id == target }) {
+            delay(16L)
+            runCatching { subTabFocusRequesters[target]?.requestFocus() }
+            pendingSubTabFocusId = null
+        }
+    }
+
+    // Floating top-center warning notification auto-hide (5s)
+    var showFloatingBanner by remember { mutableStateOf(false) }
+    LaunchedEffect(statusBannerMessage) {
+        if (statusBannerMessage.isNotBlank()) {
+            showFloatingBanner = true
+            delay(5_000L)
+            showFloatingBanner = false
+        } else {
+            showFloatingBanner = false
+        }
+    }
+
     val rightPaneOverlayHost = remember { SettingsOverlayHostState() }
     val modalOverlayHost = remember { SettingsOverlayHostState() }
     val hasRightDrawer = rightPaneOverlayHost.hasActiveOverlay
     val hasModalOverlay = modalOverlayHost.hasActiveOverlay
     val hasAnyOverlay = hasRightDrawer || hasModalOverlay
 
-    var wasRightDrawerOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(hasRightDrawer) {
-        if (wasRightDrawerOpen && !hasRightDrawer) {
-            delay(16L)
-            runCatching { rightPaneOverlayHost.lastFocusForDepth(0)?.requestFocus() }
+    fun focusActiveCategoryInMaster() {
+        focusZone = SettingsFocusZone.MASTER_PANE
+        runCatching { categoryFocusRequesters[activeCategory.id]?.requestFocus() }
+    }
+
+    fun focusActiveSubTab() {
+        focusZone = SettingsFocusZone.DETAIL_SUBTABS
+        runCatching { subTabFocusRequesters[activeTabObj.id]?.requestFocus() }
+    }
+
+    fun restoreRightPaneFocusAfterOverlay() {
+        val lastRequester = rightPaneOverlayHost.lastFocusForDepth(0)
+        val restored = lastRequester != null && runCatching { lastRequester.requestFocus() }.isSuccess
+        if (!restored) {
+            focusActiveSubTab()
         }
-        wasRightDrawerOpen = hasRightDrawer
+    }
+
+    var wasAnyOverlayOpen by remember { mutableStateOf(false) }
+    var wasModalOverlayOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(hasRightDrawer, hasModalOverlay) {
+        if (wasModalOverlayOpen && !hasModalOverlay && hasRightDrawer) {
+            runCatching { rightPaneOverlayHost.lastFocusForDepth(1)?.requestFocus() }
+        } else if (wasAnyOverlayOpen && !hasAnyOverlay) {
+            restoreRightPaneFocusAfterOverlay()
+        }
+        wasModalOverlayOpen = hasModalOverlay
+        wasAnyOverlayOpen = hasAnyOverlay
     }
 
     fun selectCategory(cat: SettingsCategorySpec) {
@@ -189,18 +239,23 @@ fun SettingsModal(
         activeTabIdByCategory = activeTabIdByCategory + (activeCategory.id to tabId)
     }
 
-    fun focusActiveCategoryInMaster() {
-        focusZone = SettingsFocusZone.MASTER_PANE
-        runCatching { categoryFocusRequesters[activeCategory.id]?.requestFocus() }
+    // Hierarchical Back navigation:
+    // Overlay Drawer -> Detail Content -> Sub-Menu Tabs -> Active Master Category -> Close Modal
+    fun handleBackNavigation() {
+        when (focusZone) {
+            SettingsFocusZone.DETAIL_CONTENT -> focusActiveSubTab()
+            SettingsFocusZone.DETAIL_SUBTABS -> focusActiveCategoryInMaster()
+            SettingsFocusZone.OVERLAY_DRAWER -> {
+                if (!rightPaneOverlayHost.dismissTop()) {
+                    focusActiveSubTab()
+                }
+            }
+            SettingsFocusZone.MASTER_PANE -> onClose()
+        }
     }
 
-    // Smart Back navigation: Modal/Drawer -> Detail -> Master Pane (Focus Memory) -> Close Modal
     BackHandler(enabled = takjilImportPreview == null && !hasAnyOverlay) {
-        if (focusZone != SettingsFocusZone.MASTER_PANE) {
-            focusActiveCategoryInMaster()
-        } else {
-            onClose()
-        }
+        handleBackNavigation()
     }
 
     CompositionLocalProvider(
@@ -216,13 +271,8 @@ fun SettingsModal(
             .background(TvSurfaceCanvas)
             .onPreviewKeyEvent { keyEvent ->
                 if (keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.Escape && takjilImportPreview == null && !hasAnyOverlay) {
-                    if (focusZone != SettingsFocusZone.MASTER_PANE) {
-                        focusActiveCategoryInMaster()
-                        true
-                    } else {
-                        onClose()
-                        true
-                    }
+                    handleBackNavigation()
+                    true
                 } else false
             }
     ) {
@@ -295,25 +345,27 @@ fun SettingsModal(
                     }
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    HybridButton(
-                        label = "${currentUser.username} (${activeRole.id.uppercase()})",
-                        icon = Icons.AutoMirrored.Filled.Logout,
-                        isDanger = true,
-                        onClick = {
-                            authenticatedUser = null
-                            onClose()
-                        }
-                    )
-                    HybridButton(
-                        label = "TUTUP",
-                        icon = Icons.Default.Close,
-                        isPrimary = true,
-                        onClick = onClose
-                    )
+                CompositionLocalProvider(LocalRecordFocusMemory provides false) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HybridButton(
+                            label = "${currentUser.username} (${activeRole.id.uppercase()})",
+                            icon = Icons.AutoMirrored.Filled.Logout,
+                            isDanger = true,
+                            onClick = {
+                                authenticatedUser = null
+                                onClose()
+                            }
+                        )
+                        HybridButton(
+                            label = "TUTUP",
+                            icon = Icons.Default.Close,
+                            isPrimary = true,
+                            onClick = onClose
+                        )
+                    }
                 }
             }
 
@@ -394,7 +446,6 @@ fun SettingsModal(
                                     isFocused = state.isFocused
                                     if (state.isFocused) {
                                         focusZone = SettingsFocusZone.MASTER_PANE
-                                        selectCategory(cat)
                                     }
                                 }
                                 .onPreviewKeyEvent { keyEvent ->
@@ -406,7 +457,7 @@ fun SettingsModal(
                                                 ?.takeIf { id -> cat.tabs.any { it.id == id } }
                                                 ?: cat.tabs.first().id
                                             focusZone = SettingsFocusZone.DETAIL_SUBTABS
-                                            runCatching { subTabFocusRequesters[targetTabId]?.requestFocus() }
+                                            pendingSubTabFocusId = targetTabId
                                             true
                                         }
                                         else -> false
@@ -419,7 +470,7 @@ fun SettingsModal(
                                         ?.takeIf { id -> cat.tabs.any { it.id == id } }
                                         ?: cat.tabs.first().id
                                     focusZone = SettingsFocusZone.DETAIL_SUBTABS
-                                    runCatching { subTabFocusRequesters[targetTabId]?.requestFocus() }
+                                    pendingSubTabFocusId = targetTabId
                                 }
                                 .padding(horizontal = 14.dp, vertical = 16.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -537,7 +588,10 @@ fun SettingsModal(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(TvSurfaceCanvas)
-                        .focusProperties { if (hasAnyOverlay) enter = { FocusRequester.Cancel } }
+                        .focusProperties {
+                            if (hasAnyOverlay) enter = { FocusRequester.Cancel }
+                            left = categoryFocusRequesters[activeCategory.id] ?: FocusRequester.Default
+                        }
                         .focusGroup()
                 ) {
                     // Detail Header + Modular Sub-Tab Pills (Max 4 Pills — Single Row!)
@@ -613,16 +667,35 @@ fun SettingsModal(
                                             if (state.isFocused) {
                                                 focusZone = SettingsFocusZone.DETAIL_SUBTABS
                                                 rightPaneOverlayHost.recordFocus(0, pillRequester)
-                                                selectSubTab(tab.id)
                                             }
                                         }
                                         .onPreviewKeyEvent { keyEvent ->
-                                            if (keyEvent.type == KeyEventType.KeyDown &&
-                                                keyEvent.key == Key.DirectionLeft && idx == 0
-                                            ) {
-                                                focusActiveCategoryInMaster()
-                                                true
-                                            } else false
+                                            if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                            when (keyEvent.key) {
+                                                Key.DirectionLeft -> {
+                                                    if (idx == 0) {
+                                                        focusActiveCategoryInMaster()
+                                                    } else {
+                                                        val prevTab = activeCategory.tabs[idx - 1]
+                                                        selectSubTab(prevTab.id)
+                                                        runCatching { subTabFocusRequesters[prevTab.id]?.requestFocus() }
+                                                    }
+                                                    true
+                                                }
+                                                Key.DirectionRight -> {
+                                                    if (idx < activeCategory.tabs.lastIndex) {
+                                                        val nextTab = activeCategory.tabs[idx + 1]
+                                                        selectSubTab(nextTab.id)
+                                                        runCatching { subTabFocusRequesters[nextTab.id]?.requestFocus() }
+                                                        true
+                                                    } else false
+                                                }
+                                                Key.DirectionCenter, Key.Enter -> {
+                                                    selectSubTab(tab.id)
+                                                    true
+                                                }
+                                                else -> false
+                                            }
                                         }
                                         .focusable()
                                         .clickable {
@@ -689,24 +762,6 @@ fun SettingsModal(
                                     .widthIn(max = 1160.dp),
                                 verticalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
-                                if (statusBannerMessage.isNotBlank()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(TvFocusCyan.copy(alpha = 0.14f))
-                                            .border(1.5.dp, TvFocusCyan, RoundedCornerShape(14.dp))
-                                            .padding(horizontal = 18.dp, vertical = 12.dp)
-                                    ) {
-                                        Text(
-                                            text = statusBannerMessage,
-                                            color = TvFocusCyan,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-
                                 when (activeTabObj.id) {
                                     // Category 1: Masjid
                                     "brand" -> BrandSettingsTab(settings, actions)
@@ -728,6 +783,8 @@ fun SettingsModal(
                                     // Category 4: Acara & Perangkat
                                     "jumatRamadhan" -> JumatAndRamadhanSettingsTab(settings, actions)
                                     "hariRayaQurban" -> HariRayaAndQurbanSettingsTab(settings, actions)
+                                    "liveMakkah" -> MakkahLiveSettingsTab(settings, actions)
+                                    "liveMadinah" -> MadinahLiveSettingsTab(settings, actions)
                                     "liveScreensaver" -> LiveAndScreensaverSettingsTab(settings, actions, activeRole)
                                     "switches" -> SwitchHardwareSettingsTab(settings, actions)
 
@@ -807,6 +864,42 @@ fun SettingsModal(
                 onConfirm = onConfirmTakjilImport,
                 onCancel = onDismissTakjilImport
             )
+        }
+
+        // Floating Top-Center Notification Modal (Slim, Translucent, Warning/Yellow Theme)
+        AnimatedVisibility(
+            visible = showFloatingBanner && statusBannerMessage.isNotBlank(),
+            enter = fadeIn() + slideInVertically { -it },
+            exit = fadeOut() + slideOutVertically { -it },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 10.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .widthIn(min = 320.dp, max = 760.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF2B2105).copy(alpha = 0.76f))
+                    .border(1.dp, Color(0xFFFACC15).copy(alpha = 0.85f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.WarningAmber,
+                    contentDescription = null,
+                    tint = Color(0xFFFACC15),
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = statusBannerMessage,
+                    color = Color(0xFFFEF08A),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
     }

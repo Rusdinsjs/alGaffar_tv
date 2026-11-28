@@ -211,17 +211,31 @@ class Phase5ServerAndHardwareTest {
     }
 
     @Test
-    fun `SwitchController enforces boardProfile pin limits for ESP32 8-pin and Wemos 4 or 2-pin`() = runBlocking {
+    fun `SwitchController supports 3 board profiles and dynamic channel counts`() = runBlocking {
         val calc = PrayerTimeCalculator()
         val zone = ZoneId.of("Asia/Makassar")
         val baseTime = ZonedDateTime.of(2026, 3, 20, 12, 0, 0, 0, zone)
         val schedule = calc.calculateSchedule(baseTime, PrayerSettings())
         val controller = SwitchController()
 
-        val channels = (1..8).map { pin ->
+        // Verify 3 canonical board profiles + legacy normalization
+        assertEquals(SwitchSettings.BOARD_USB_RELAY, SwitchSettings.normalizeBoardProfile("usb_relay"))
+        assertEquals(SwitchSettings.BOARD_USB_RELAY, SwitchSettings.normalizeBoardProfile("usb_relay_2"))
+        assertEquals(SwitchSettings.BOARD_USB_RELAY, SwitchSettings.normalizeBoardProfile("usb_relay_1"))
+        assertEquals(SwitchSettings.BOARD_ESP32, SwitchSettings.normalizeBoardProfile("esp32"))
+        assertEquals(SwitchSettings.BOARD_ESP32, SwitchSettings.normalizeBoardProfile("esp32_8"))
+        assertEquals(SwitchSettings.BOARD_WEMOS_D1, SwitchSettings.normalizeBoardProfile("wemos_d1"))
+        assertEquals(SwitchSettings.BOARD_WEMOS_D1, SwitchSettings.normalizeBoardProfile("wemos_4"))
+        assertEquals(SwitchSettings.BOARD_WEMOS_D1, SwitchSettings.normalizeBoardProfile("wemos_2"))
+
+        // Verify default switch names are SAKLAR 1..SAKLAR 8
+        val defaults = SwitchSettings.defaultSwitchChannels()
+        assertEquals((1..8).map { "SAKLAR $it" }, defaults.map { it.name })
+
+        val dynamic10Channels = (1..10).map { pin ->
             SwitchChannelConfig(
                 id = "pin_$pin",
-                name = "RELAY $pin",
+                name = "SAKLAR $pin",
                 pin = pin,
                 enabled = true,
                 triggerMode = "state",
@@ -234,39 +248,39 @@ class Phase5ServerAndHardwareTest {
             now = baseTime,
             currentState = AppState.TARTIL,
             stateElapsedSeconds = 5,
-            switchSettings = SwitchSettings(enabled = true, boardProfile = "esp32_8", switches = channels),
+            switchSettings = SwitchSettings(enabled = true, boardProfile = SwitchSettings.BOARD_ESP32, switches = dynamic10Channels),
             schedule = schedule
         )
         assertEquals((1..8).toSet(), esp32.keys)
 
-        val wemos4 = controller.computeDesiredPinStates(
+        val wemosD1 = controller.computeDesiredPinStates(
             now = baseTime,
             currentState = AppState.TARTIL,
             stateElapsedSeconds = 5,
-            switchSettings = SwitchSettings(enabled = true, boardProfile = "wemos_4", switches = channels),
+            switchSettings = SwitchSettings(enabled = true, boardProfile = SwitchSettings.BOARD_WEMOS_D1, switches = dynamic10Channels),
             schedule = schedule
         )
-        assertEquals((1..4).toSet(), wemos4.keys)
+        assertEquals((1..4).toSet(), wemosD1.keys)
 
-        val wemos2 = controller.computeDesiredPinStates(
+        val usbRelaySettings = SwitchSettings(enabled = true, boardProfile = SwitchSettings.BOARD_USB_RELAY, switches = dynamic10Channels)
+        assertTrue(usbRelaySettings.isPlugAndPlayUsbRelay())
+        assertFalse(SwitchSettings(boardProfile = SwitchSettings.BOARD_ESP32).isPlugAndPlayUsbRelay())
+        assertFalse(SwitchSettings(boardProfile = SwitchSettings.BOARD_WEMOS_D1).isPlugAndPlayUsbRelay())
+        val usbRelay = controller.computeDesiredPinStates(
             now = baseTime,
             currentState = AppState.TARTIL,
             stateElapsedSeconds = 5,
-            switchSettings = SwitchSettings(enabled = true, boardProfile = "wemos_2", switches = channels),
+            switchSettings = usbRelaySettings,
             schedule = schedule
         )
-        assertEquals((1..2).toSet(), wemos2.keys)
+        assertEquals((1..2).toSet(), usbRelay.keys)
 
-        val usbRelay2Settings = SwitchSettings(enabled = true, boardProfile = "usb_relay_2", switches = channels)
-        assertTrue(usbRelay2Settings.isPlugAndPlayUsbRelay())
-        val usbRelay2 = controller.computeDesiredPinStates(
-            now = baseTime,
-            currentState = AppState.TARTIL,
-            stateElapsedSeconds = 5,
-            switchSettings = usbRelay2Settings,
-            schedule = schedule
-        )
-        assertEquals((1..2).toSet(), usbRelay2.keys)
+        // nextAvailablePin picks lowest unused pin within board limit
+        assertEquals(3, SwitchSettings.nextAvailablePin(listOf(
+            SwitchChannelConfig(id = "a", pin = 1),
+            SwitchChannelConfig(id = "b", pin = 2),
+            SwitchChannelConfig(id = "c", pin = 4)
+        ), maxPins = 4))
 
         // Verify 2-Channel USB HID Programmable Relay (USB-Relay-2 DCTTECH) & LCUS binary payload formatting
         val hidCh1On = SwitchController.formatUsbHidRelayPayload(1, true)
@@ -290,19 +304,25 @@ class Phase5ServerAndHardwareTest {
         assertTrue(SwitchController.isKnownUsbHidRelayVidPid(0x5131, 0x2007))
         assertFalse(SwitchController.isKnownUsbHidRelayVidPid(0x046D, 0xC52B))
 
-        // Manual toggle on pin 5 must be rejected when boardProfile is wemos_4
-        val rejected = controller.setManualPinState(
+        // Manual toggle on pin > board limit must be rejected (pin 5 on Wemos D1=4, pin 3 on USB Relay=2)
+        val rejectedWemos = controller.setManualPinState(
             pin = 5,
             turnOn = true,
-            settings = SwitchSettings(enabled = true, boardProfile = "wemos_4", connectionType = "usb")
+            settings = SwitchSettings(enabled = true, boardProfile = SwitchSettings.BOARD_WEMOS_D1, connectionType = "usb")
         )
-        assertTrue(rejected.isFailure)
+        assertTrue(rejectedWemos.isFailure)
+        val rejectedUsb = controller.setManualPinState(
+            pin = 3,
+            turnOn = true,
+            settings = SwitchSettings(enabled = true, boardProfile = SwitchSettings.BOARD_USB_RELAY, connectionType = "usb")
+        )
+        assertTrue(rejectedUsb.isFailure)
 
         // Failed USB dispatch in evaluateAndDispatch (no Android Context in unit test) must NOT commit activePinStates
         controller.evaluateAndDispatch(
             now = baseTime,
             currentState = AppState.TARTIL,
-            switchSettings = SwitchSettings(enabled = true, boardProfile = "wemos_2", connectionType = "usb", switches = channels),
+            switchSettings = SwitchSettings(enabled = true, boardProfile = SwitchSettings.BOARD_USB_RELAY, connectionType = "usb", switches = dynamic10Channels),
             schedule = schedule
         )
         assertTrue(controller.pinStateFlow.value.isEmpty())

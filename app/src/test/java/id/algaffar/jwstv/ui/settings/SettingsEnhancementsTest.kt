@@ -322,26 +322,32 @@ class SettingsEnhancementsTest {
     }
 
     @Test
-    fun `SettingsNavigationModel enforces 5 modular categories with max 4 sub-tabs each and RBAC filtering`() {
+    fun `SettingsNavigationModel enforces 7 modular categories with max 4 sub-tabs each and RBAC filtering`() {
         val tree = SettingsNavigationModel.MENU_TREE
-        assertEquals(5, tree.size)
-        assertEquals(listOf("masjid", "sholat", "tampilan", "acara", "sistem"), tree.map { it.id })
+        assertEquals(7, tree.size)
+        assertEquals(listOf("masjid", "sholat", "audio", "tampilan", "acara", "perangkat", "sistem"), tree.map { it.id })
 
         val allTabIds = tree.flatMap { cat ->
-            assertTrue("Category ${cat.id} should have 3..4 modular tabs", cat.tabs.size in 3..4)
+            assertTrue("Category ${cat.id} should have 2..4 modular tabs", cat.tabs.size in 2..4)
             cat.tabs.map { it.id }
         }
-        assertEquals(19, allTabIds.size)
+        assertEquals(21, allTabIds.size)
         assertEquals("Sub-tab IDs must be globally unique", allTabIds.size, allTabIds.toSet().size)
 
-        // Superadmin sees all 5 categories and all 19 sub-tabs
-        val superCats = SettingsNavigationModel.filterForRole(UserRole.SUPERADMIN)
-        assertEquals(5, superCats.size)
-        assertEquals(19, superCats.sumOf { it.tabs.size })
+        val perangkatTabs = tree.first { it.id == "perangkat" }.tabs.map { it.id }
+        assertTrue("liveMakkah" in perangkatTabs)
+        assertTrue("liveMadinah" in perangkatTabs)
+        assertTrue("liveScreensaver" in perangkatTabs)
+        assertTrue("switches" in perangkatTabs)
 
-        // Admin sees all 5 categories and all 19 sub-tabs (admin user management inside accessInput is gated by role)
+        // Superadmin sees all 7 categories and all 21 sub-tabs
+        val superCats = SettingsNavigationModel.filterForRole(UserRole.SUPERADMIN)
+        assertEquals(7, superCats.size)
+        assertEquals(21, superCats.sumOf { it.tabs.size })
+
+        // Admin sees all 7 categories and all 21 sub-tabs (admin user management inside accessInput is gated by role)
         val adminCats = SettingsNavigationModel.filterForRole(UserRole.ADMIN)
-        assertEquals(5, adminCats.size)
+        assertEquals(7, adminCats.size)
 
         // Operator (USER) must not see restricted prayer/audio/hardware/system tabs
         val userCats = SettingsNavigationModel.filterForRole(UserRole.USER)

@@ -106,48 +106,70 @@ fun PrayerLocationSettingsTab(
         val activeCityId = if (p.provinceName == selectedProvince) p.cityName else ""
 
         HybridSectionCard(
-            title = "Pemilih Cepat Kota / Kabupaten Indonesia (Offline)",
-            subtitle = if (p.cityName.isNotBlank()) {
-                "Kota aktif: ${p.cityName}, ${p.provinceName} (${p.timezone})"
+            title = "Mode Penentuan Lokasi",
+            subtitle = if (p.useManualCoordinates) {
+                "Mode Manual Aktif: Koordinat Lintang & Bujur diatur secara manual"
             } else {
-                "Pilih provinsi & kota untuk mengisi otomatis Latitude, Longitude, dan Zona Waktu"
+                "Mode Pemilihan Cepat Aktif: Koordinat otomatis mengikuti Kota / Kabupaten terpilih"
             }
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            HybridToggleRow(
+                label = "Gunakan Koordinat Manual (Lintang & Bujur)",
+                description = "Matikan untuk Pemilihan Cepat Kota (anti-bias); nyalakan untuk input manual Lintang & Bujur",
+                checked = p.useManualCoordinates,
+                onCheckedChange = { manual ->
+                    actions.onUpdateSettings {
+                        it.copy(prayerSettings = it.prayerSettings.copy(useManualCoordinates = manual))
+                    }
+                }
+            )
+        }
+
+        if (!p.useManualCoordinates) {
+            HybridSectionCard(
+                title = "Pemilih Cepat Kota / Kabupaten Indonesia (Offline)",
+                subtitle = if (p.cityName.isNotBlank()) {
+                    "Kota aktif: ${p.cityName}, ${p.provinceName} (${p.timezone}) • Lat ${p.latitude}, Lng ${p.longitude}"
+                } else {
+                    "Pilih provinsi & kota untuk mengisi otomatis Latitude, Longitude, dan Zona Waktu"
+                }
             ) {
-                HybridSelectDropdown(
-                    label = "Provinsi",
-                    selectedId = selectedProvince,
-                    options = provinceOptions,
-                    onSelect = { prov -> selectedProvince = prov },
-                    placeholder = "Pilih Provinsi...",
-                    dialogTitle = "Pilih Provinsi (38 Provinsi & ASEAN)",
-                    modifier = Modifier.weight(1f)
-                )
-                HybridSelectDropdown(
-                    label = "Kabupaten / Kota",
-                    selectedId = activeCityId,
-                    options = cityOptions,
-                    onSelect = { cityName ->
-                        val city = citiesInProvince.firstOrNull { it.city == cityName } ?: return@HybridSelectDropdown
-                        actions.onUpdateSettings { prev ->
-                            prev.copy(
-                                prayerSettings = prev.prayerSettings.copy(
-                                    provinceName = city.province,
-                                    cityName = city.city,
-                                    latitude = city.latitude,
-                                    longitude = city.longitude,
-                                    timezone = city.timezone
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    HybridSelectDropdown(
+                        label = "Provinsi",
+                        selectedId = selectedProvince,
+                        options = provinceOptions,
+                        onSelect = { prov -> selectedProvince = prov },
+                        placeholder = "Pilih Provinsi...",
+                        dialogTitle = "Pilih Provinsi (38 Provinsi & ASEAN)",
+                        modifier = Modifier.weight(1f)
+                    )
+                    HybridSelectDropdown(
+                        label = "Kabupaten / Kota",
+                        selectedId = activeCityId,
+                        options = cityOptions,
+                        onSelect = { cityName ->
+                            val city = citiesInProvince.firstOrNull { it.city == cityName } ?: return@HybridSelectDropdown
+                            actions.onUpdateSettings { prev ->
+                                prev.copy(
+                                    prayerSettings = prev.prayerSettings.copy(
+                                        provinceName = city.province,
+                                        cityName = city.city,
+                                        latitude = city.latitude,
+                                        longitude = city.longitude,
+                                        timezone = city.timezone
+                                    )
                                 )
-                            )
-                        }
-                    },
-                    placeholder = "Pilih Kabupaten / Kota...",
-                    dialogTitle = "Pilih Kabupaten / Kota ($selectedProvince)",
-                    modifier = Modifier.weight(1f)
-                )
+                            }
+                        },
+                        placeholder = "Pilih Kabupaten / Kota...",
+                        dialogTitle = "Pilih Kabupaten / Kota ($selectedProvince)",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
 
@@ -155,23 +177,25 @@ fun PrayerLocationSettingsTab(
             title = "Metode Hisab, Mazhab, Zona Waktu & Koreksi Global",
             subtitle = "Gunakan ◀ ▶ pada stepper atau OK untuk memilih metode & zona waktu"
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                HybridCoordinateStepper(
-                    label = "Latitude (Lintang)",
-                    value = p.latitude,
-                    min = -90.0,
-                    max = 90.0,
-                    onValueChange = { v -> actions.onUpdateSettings { it.copy(prayerSettings = it.prayerSettings.copy(latitude = v)) } },
-                    modifier = Modifier.weight(1f)
-                )
-                HybridCoordinateStepper(
-                    label = "Longitude (Bujur)",
-                    value = p.longitude,
-                    min = -180.0,
-                    max = 180.0,
-                    onValueChange = { v -> actions.onUpdateSettings { it.copy(prayerSettings = it.prayerSettings.copy(longitude = v)) } },
-                    modifier = Modifier.weight(1f)
-                )
+            if (p.useManualCoordinates) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    HybridCoordinateStepper(
+                        label = "Latitude (Lintang)",
+                        value = p.latitude,
+                        min = -90.0,
+                        max = 90.0,
+                        onValueChange = { v -> actions.onUpdateSettings { it.copy(prayerSettings = it.prayerSettings.copy(latitude = v)) } },
+                        modifier = Modifier.weight(1f)
+                    )
+                    HybridCoordinateStepper(
+                        label = "Longitude (Bujur)",
+                        value = p.longitude,
+                        min = -180.0,
+                        max = 180.0,
+                        onValueChange = { v -> actions.onUpdateSettings { it.copy(prayerSettings = it.prayerSettings.copy(longitude = v)) } },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -401,6 +425,7 @@ fun PrayerStagesSettingsTab(
                 label = "Nama Muadzin (${targetPid.defaultIndonesianName})",
                 value = currentCfg.muadzin,
                 placeholder = "Sdr. Fulan",
+                enabled = !currentCfg.isAdzan,
                 onValueChange = { v -> updateStage(targetPid) { it.copy(muadzin = v) } }
             )
             HybridTextInput(

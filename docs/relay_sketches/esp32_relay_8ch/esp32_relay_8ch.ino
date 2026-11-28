@@ -13,7 +13,7 @@
  *
  * 2. Mode WiFi OFFLINE (Access Point / Hotspot Mandiri Tanpa Router)
  *    - ESP32 memancarkan WiFi sendiri:
- *      SSID Default     : JWS_Relay_AP
+ *      SSID Default     : alGaffar_AP
  *      Password Default : algaffar123
  *      IP Address Tetap : 192.168.4.1
  *    - Cocok untuk masjid tanpa WiFi/Router, atau ketika TV Box memakai
@@ -47,13 +47,13 @@
 
 #define RELAY_COUNT          8
 #define SERIAL_BAUD_RATE     9600
-#define RELAY_ACTIVE_LOW     true   // Ubah ke false jika modul relay Anda Active-HIGH
+#define RELAY_ACTIVE_LOW     false   // Ubah ke false jika modul relay Anda Active-HIGH
 
 // Default Hotspot AP ESP32 (Selalu aktif untuk Setup HP & Mode Offline)
-#define DEFAULT_AP_SSID      "JWS_Relay_AP"
+#define DEFAULT_AP_SSID      "alGaffar_AP"
 #define DEFAULT_AP_PASS      "algaffar123"
 
-const uint8_t RELAY_PINS[RELAY_COUNT] = {16, 17, 18, 19, 21, 22, 23, 25};
+const uint8_t RELAY_PINS[RELAY_COUNT] = {13, 12, 14, 27, 26, 25, 33, 32};
 bool relayStates[RELAY_COUNT] = {false};
 String serialBuffer = "";
 

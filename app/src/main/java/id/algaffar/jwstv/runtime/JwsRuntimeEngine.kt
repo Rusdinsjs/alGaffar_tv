@@ -2674,12 +2674,12 @@ class JwsRuntimeEngine(
                     val wifiIp = payload.stringArg("wifiIp")?.trim()
                     val usbPort = payload.stringArg("usbPort")?.trim()
                     val baudRate = payload.intArg("baudRate")?.coerceIn(9600, 115200)
-                    val boardProfile = payload.stringArg("boardProfile")?.lowercase()
-                        ?.takeIf { it in setOf("esp32_8", "wemos_4", "wemos_2", "usb_relay_2", "usb_relay_1") }
+                    val rawProfile = payload.stringArg("boardProfile")?.lowercase()
+                    val boardProfile = rawProfile?.let { id.algaffar.jwstv.domain.model.SwitchSettings.normalizeBoardProfile(it) }
                     updateSettings { prev ->
-                        val nextProfile = boardProfile ?: prev.switchSettings.boardProfile
+                        val nextProfile = boardProfile ?: prev.switchSettings.normalizedBoardProfile()
                         val nextConn = when {
-                            boardProfile in setOf("usb_relay_2", "usb_relay_1") -> "usb"
+                            nextProfile == id.algaffar.jwstv.domain.model.SwitchSettings.BOARD_USB_RELAY -> "usb"
                             connectionType in setOf("wifi", "usb") -> connectionType!!
                             else -> prev.switchSettings.connectionType
                         }
@@ -2693,6 +2693,47 @@ class JwsRuntimeEngine(
                                 boardProfile = nextProfile
                             )
                         )
+                    }
+                }
+
+                "add_switch_channel" -> {
+                    updateSettings { prev ->
+                        val maxPins = prev.switchSettings.maxRelayPins()
+                        val current = prev.switchSettings.switches
+                        val visibleCount = current.count { it.pin in 1..maxPins }
+                        if (visibleCount >= maxPins) {
+                            return@updateSettings prev
+                        }
+                        val nextPin = payload.intArg("pin")
+                            ?.coerceIn(1, maxPins)
+                            ?: id.algaffar.jwstv.domain.model.SwitchSettings.nextAvailablePin(current, maxPins)
+                        val name = payload.stringArg("name")?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+                            ?: "SAKLAR $nextPin"
+                        val newChannel = id.algaffar.jwstv.domain.model.SwitchChannelConfig(
+                            id = "ch_${System.currentTimeMillis()}_$nextPin",
+                            name = name,
+                            pin = nextPin,
+                            enabled = true,
+                            schedules = id.algaffar.jwstv.domain.model.SwitchChannelConfig.defaultEmptyPrayerSchedules()
+                        )
+                        prev.copy(
+                            switchSettings = prev.switchSettings.copy(
+                                switches = current + newChannel
+                            )
+                        )
+                    }
+                }
+
+                "delete_switch_channel" -> {
+                    val channelId = payload.stringArg("id").orEmpty()
+                    if (channelId.isNotBlank()) {
+                        updateSettings { prev ->
+                            prev.copy(
+                                switchSettings = prev.switchSettings.copy(
+                                    switches = prev.switchSettings.switches.filterNot { it.id == channelId }
+                                )
+                            )
+                        }
                     }
                 }
 
@@ -2713,6 +2754,7 @@ class JwsRuntimeEngine(
                     val channelId = payload.stringArg("id").orEmpty()
                     if (channelId.isNotBlank()) {
                         val name = payload.stringArg("name")?.trim()?.uppercase()
+                        val rawPin = payload.intArg("pin")
                         val enabled = payload.booleanArg("enabled")
                         val triggerMode = payload.stringArg("triggerMode")?.lowercase()?.takeIf { it in setOf("prayer", "state") }
                         val onState = payload.stringArg("onState")?.lowercase()
@@ -2722,6 +2764,8 @@ class JwsRuntimeEngine(
                         val schedObj = payload.rawJson["schedules"] as? kotlinx.serialization.json.JsonObject
 
                         updateSettings { prev ->
+                            val maxPins = prev.switchSettings.maxRelayPins()
+                            val pin = rawPin?.coerceIn(1, maxPins)
                             prev.copy(
                                 switchSettings = prev.switchSettings.copy(
                                     switches = prev.switchSettings.switches.map { ch ->
@@ -2743,6 +2787,7 @@ class JwsRuntimeEngine(
                                             } else ch.schedules
                                             ch.copy(
                                                 name = name?.ifBlank { ch.name } ?: ch.name,
+                                                pin = pin ?: ch.pin,
                                                 enabled = enabled ?: ch.enabled,
                                                 triggerMode = triggerMode ?: ch.triggerMode,
                                                 schedules = updatedSchedules,

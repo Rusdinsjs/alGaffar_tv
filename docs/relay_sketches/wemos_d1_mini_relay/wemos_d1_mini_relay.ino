@@ -13,7 +13,7 @@
  *
  * 2. Mode WiFi OFFLINE (Access Point / Hotspot Mandiri Tanpa Router)
  *    - Wemos memancarkan WiFi sendiri:
- *      SSID Default     : JWS_Relay_AP
+ *      SSID Default     : alGaffar_AP
  *      Password Default : algaffar123
  *      IP Address Tetap : 192.168.4.1
  *
@@ -41,13 +41,13 @@
 
 #define RELAY_COUNT          4      // Ubah ke 2 jika menggunakan modul relay 2 channel
 #define SERIAL_BAUD_RATE     9600
-#define RELAY_ACTIVE_LOW     true   // Ubah ke false jika modul relay Anda Active-HIGH
+#define RELAY_ACTIVE_LOW     false   // Ubah ke false jika modul relay Anda Active-HIGH
 
-#define DEFAULT_AP_SSID      "JWS_Relay_AP"
+#define DEFAULT_AP_SSID      "alGaffar_AP"
 #define DEFAULT_AP_PASS      "algaffar123"
 #define EEPROM_MAGIC         0xA7
 
-const uint8_t ALL_WEMOS_PINS[4] = {D1, D2, D5, D6};
+const uint8_t ALL_WEMOS_PINS[4] = {D1, D3, D5, D6};
 bool relayStates[4] = {false};
 String serialBuffer = "";
 

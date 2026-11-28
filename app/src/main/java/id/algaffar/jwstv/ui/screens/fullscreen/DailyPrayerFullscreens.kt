@@ -980,6 +980,53 @@ fun AdzanFullscreen(
             }
         }
 
+        // Bottom-Left Muadzin Card (hidden if name is blank OR adzan audio is enabled)
+        val muadzinName = stageCfg.muadzin.trim()
+        if (muadzinName.isNotEmpty() && !stageCfg.isAdzan) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(32.dp)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(Color(0xFF0F172A).copy(alpha = 0.78f))
+                    .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(28.dp))
+                    .padding(horizontal = 28.dp, vertical = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(theme.accentEnd.copy(alpha = 0.20f))
+                        .padding(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Person,
+                        contentDescription = null,
+                        tint = theme.accentStart,
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
+                Column {
+                    Text(
+                        text = "MUADZIN",
+                        color = Color.White.copy(alpha = 0.55f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 3.sp
+                    )
+                    Text(
+                        text = muadzinName,
+                        color = Color.White,
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
         // Bottom-Right CountdownBadge ("DURASI ADZAN", matching CountdownBadge.tsx)
         Row(
             modifier = Modifier

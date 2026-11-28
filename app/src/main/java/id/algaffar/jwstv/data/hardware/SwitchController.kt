@@ -447,7 +447,7 @@ class SwitchController(
         turnOn: Boolean,
         baudRate: Int,
         preferredPort: String = "",
-        boardProfile: String = "esp32_8"
+        boardProfile: String = SwitchSettings.BOARD_ESP32
     ): Result<Unit> = runCatching {
         val appContext = context ?: throw IllegalStateException("Android Context required for USB OTG")
         val usbManager = appContext.getSystemService(Context.USB_SERVICE) as? UsbManager
@@ -495,8 +495,8 @@ class SwitchController(
         }
 
         val targetBaud = baudRate.coerceIn(1200, 115200)
-        val isPlugAndPlayProfile = boardProfile.equals("usb_relay_2", ignoreCase = true) ||
-            boardProfile.equals("usb_relay_1", ignoreCase = true)
+        val isPlugAndPlayProfile =
+            SwitchSettings.normalizeBoardProfile(boardProfile) == SwitchSettings.BOARD_USB_RELAY
 
         if (isPlugAndPlayProfile) {
             // Send LCUS 4-byte binary hex frame first (for CH340 LCUS-1/LCUS-2 boards), followed by ASCII newline

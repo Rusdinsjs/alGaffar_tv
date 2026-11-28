@@ -222,6 +222,7 @@ fun MasjidQrSettingsTab(
                 checked = qr.enabled,
                 onCheckedChange = { v -> actions.onUpdateSettings { it.copy(masjidQr = it.masjidQr.copy(enabled = v)) } }
             )
+            if (qr.enabled) {
 
             HybridToggleRow(
                 label = "Tampilkan Banner Melayang QR Infaq Digital",
@@ -271,8 +272,10 @@ fun MasjidQrSettingsTab(
                     modifier = Modifier.weight(1f)
                 )
             }
+            }
         }
 
+        if (qr.enabled) {
         // Live QR Preview Card
         HybridSectionCard(
             title = "Pratinjau Tampilan QR Infaq di Layar",
@@ -330,6 +333,7 @@ fun MasjidQrSettingsTab(
                 }
             }
         }
+        }
     }
 }
 
@@ -358,6 +362,7 @@ fun OnlineFinanceSettingsTab(
                 checked = fin.enabled,
                 onCheckedChange = { v -> actions.onUpdateSettings { it.copy(onlineFinance = it.onlineFinance.copy(enabled = v)) } }
             )
+            if (fin.enabled) {
 
             HybridToggleRow(
                 label = "Tampilkan Banner Melayang QR Kas Online",
@@ -533,6 +538,7 @@ fun OnlineFinanceSettingsTab(
                     }
                 }
             }
+        }
         }
     }
 }

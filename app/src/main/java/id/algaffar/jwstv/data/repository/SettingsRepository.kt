@@ -151,6 +151,43 @@ class SettingsRepository(
                 slideGroups = migratedGroups
             )
         }
+        if (current.schemaVersion < 6) {
+            val legacyDefaultIds = setOf(
+                "lampu_dalam", "lampu_luar", "ac_1", "ac_2", "ac_3", "audio_luar", "audio_dalam"
+            )
+            val legacyDefaultNames = setOf(
+                "LAMPU DALAM",
+                "LAMPU LUAR",
+                "AC SATU",
+                "AC DUA",
+                "AC TIGA",
+                "AC 1",
+                "AC 2",
+                "AC 3",
+                "AUDIO LUAR",
+                "AUDIO DALAM",
+                "TOA LUAR",
+                "TOA DALAM",
+                "AUDIO LUAR (TOA)"
+            )
+            val migratedSwitches = current.switchSettings.switches.map { ch ->
+                if (ch.id.lowercase() in legacyDefaultIds || ch.name.trim().uppercase() in legacyDefaultNames) {
+                    ch.copy(
+                        id = if (ch.id.lowercase() in legacyDefaultIds) "saklar_${ch.pin}" else ch.id,
+                        name = "SAKLAR ${ch.pin}"
+                    )
+                } else {
+                    ch
+                }
+            }
+            current = current.copy(
+                schemaVersion = 6,
+                switchSettings = current.switchSettings.copy(
+                    boardProfile = id.algaffar.jwstv.domain.model.SwitchSettings.normalizeBoardProfile(current.switchSettings.boardProfile),
+                    switches = migratedSwitches
+                )
+            )
+        }
         return current
     }
 

@@ -3,6 +3,7 @@ package id.algaffar.jwstv.ui.settings
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -87,8 +88,8 @@ object SettingsNavigationModel {
         ),
         SettingsCategorySpec(
             id = "sholat",
-            label = "Sholat & Audio",
-            description = "Lokasi hisab, tahapan 5 waktu, audio sholat & murattal kustom",
+            label = "Sholat",
+            description = "Lokasi hisab, metode kalkulasi & tahapan 5 waktu sholat",
             icon = Icons.Default.Book,
             accentColor = Color(0xFF38BDF8), // Sky Blue
             tabs = listOf(
@@ -103,7 +104,16 @@ object SettingsNavigationModel {
                     label = "Tahapan Sholat",
                     subtitle = "Pengaturan Tartil, Tarhim, Adzan, Iqomah, Sholat & petugas per waktu",
                     icon = Icons.Default.Schedule
-                ),
+                )
+            )
+        ),
+        SettingsCategorySpec(
+            id = "audio",
+            label = "Audio",
+            description = "Volume master, paket audio sholat & murattal kustom",
+            icon = Icons.Default.VolumeUp,
+            accentColor = Color(0xFF818CF8), // Indigo
+            tabs = listOf(
                 SettingsSubTabSpec(
                     id = "audio",
                     label = "Audio Sholat",
@@ -153,8 +163,8 @@ object SettingsNavigationModel {
         ),
         SettingsCategorySpec(
             id = "acara",
-            label = "Acara & Perangkat",
-            description = "Jum'at, Ramadhan, Hari Raya, Qurban, Live/CCTV & saklar relay",
+            label = "Acara",
+            description = "Jadwal Jum'at, Ramadhan, Idul Fitri, Idul Adha & Qurban",
             icon = Icons.Default.Star,
             accentColor = Color(0xFFFBBF24), // Amber
             tabs = listOf(
@@ -169,12 +179,33 @@ object SettingsNavigationModel {
                     label = "Idul Fitri & Adha",
                     subtitle = "Jadwal & petugas Hari Raya serta kelompok peserta Qurban (maks 7/grup)",
                     icon = Icons.Default.Event
+                )
+            )
+        ),
+        SettingsCategorySpec(
+            id = "perangkat",
+            label = "Perangkat",
+            description = "Live streaming, CCTV RTSP, screensaver & saklar relay",
+            icon = Icons.Default.PowerSettingsNew,
+            accentColor = Color(0xFFFB923C), // Orange
+            tabs = listOf(
+                SettingsSubTabSpec(
+                    id = "liveMakkah",
+                    label = "Makkah Live",
+                    subtitle = "Siaran langsung Masjidil Haram Makkah (YouTube ID & HLS .m3u8)",
+                    icon = Icons.Default.LiveTv
+                ),
+                SettingsSubTabSpec(
+                    id = "liveMadinah",
+                    label = "Madinah Live",
+                    subtitle = "Siaran langsung Masjid Nabawi Madinah (YouTube ID & HLS .m3u8)",
+                    icon = Icons.Default.LiveTv
                 ),
                 SettingsSubTabSpec(
                     id = "liveScreensaver",
-                    label = "Live & Screensaver",
-                    subtitle = "Preset Live Makkah/Madinah/HLS, CCTV RTSP & mode malam anti burn-in",
-                    icon = Icons.Default.LiveTv
+                    label = "Kustom & Screensaver",
+                    subtitle = "Siaran YouTube/HLS kustom & mode malam anti burn-in",
+                    icon = Icons.Default.AutoAwesome
                 ),
                 SettingsSubTabSpec(
                     id = "switches",
@@ -230,7 +261,7 @@ object SettingsNavigationModel {
         SettingsFocusZone.DETAIL_SUBTABS ->
             "◀▶ Pilih Sub-Menu  •  ▼ Masuk Form  •  BACK Kembali ke Kategori"
         SettingsFocusZone.DETAIL_CONTENT ->
-            "▲▼ Pindah Opsi  •  ◀▶ Ubah Stepper/Slider  •  OK Pilih/Buka Laci  •  BACK ke Kategori"
+            "▲▼ Pindah Opsi  •  ◀▶ Ubah Stepper/Slider  •  OK Pilih/Buka Laci  •  BACK ke Sub-Menu"
         SettingsFocusZone.OVERLAY_DRAWER ->
             "▲▼ Navigasi Laci  •  OK Pilih/Simpan  •  BACK / ESC Tutup Laci"
     }

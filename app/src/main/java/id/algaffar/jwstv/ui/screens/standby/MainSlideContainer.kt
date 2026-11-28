@@ -197,8 +197,8 @@ fun GroupedSlideshowPlayer(
 
     val safeGroupIdx = groupIdx.mod(groups.size)
     val activeGroup = groups[safeGroupIdx]
-    val activeSlides = remember(activeGroup) {
-        activeGroup.activeSlides.ifEmpty { SlideItem.defaultSystemSlides() }
+    val activeSlides = remember(activeGroup, settings.infoQurban.enabled) {
+        activeGroup.activeSlidesFor(settings).ifEmpty { SlideItem.defaultSystemSlides() }
     }
     val safeSlideIdx = slideIdx.mod(activeSlides.size)
     val activeSlide = activeSlides[safeSlideIdx]
@@ -206,8 +206,8 @@ fun GroupedSlideshowPlayer(
     val activeOverlays = remember(activeGroup.overlayIds, settings.floatingOverlays) {
         activeGroup.resolveActiveOverlays(settings.floatingOverlays)
     }
-    val totalGroupDurationMs = remember(activeGroup) {
-        activeGroup.totalDurationSeconds.coerceAtLeast(4) * 1000L
+    val totalGroupDurationMs = remember(activeSlides) {
+        activeSlides.sumOf { it.duration.coerceIn(4, 120) }.coerceAtLeast(4) * 1000L
     }
     val groupTurnKey = "${activeGroup.id}_$groupCycleCount"
 
@@ -235,7 +235,7 @@ fun GroupedSlideshowPlayer(
     LaunchedEffect(groupTurnKey, activeOverlays, totalGroupDurationMs, settings.slideConfig.autoPlay) {
         overlayIdx = 0
         if (!settings.slideConfig.autoPlay || activeOverlays.size <= 1) return@LaunchedEffect
-        val perOverlayMs = activeGroup.overlayDurationMillis(activeOverlays.size)
+        val perOverlayMs = (totalGroupDurationMs / activeOverlays.size).coerceAtLeast(1000L)
         for (i in activeOverlays.indices) {
             overlayIdx = i
             delay(perOverlayMs)

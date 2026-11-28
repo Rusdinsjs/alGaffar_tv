@@ -44,7 +44,8 @@ data class PrayerSettings(
     val corrections: PrayerCorrections = PrayerCorrections(),
     val ihtiyati: Int = 2,
     val hijriAdjustment: Int = 0,
-    val prayerTimeScrollInterval: Int = 3
+    val prayerTimeScrollInterval: Int = 3,
+    val useManualCoordinates: Boolean = false
 )
 
 @Serializable
@@ -660,6 +661,9 @@ data class SlideshowGroup(
     val activeSlides: List<SlideItem>
         get() = slides.filter { it.enabled }
 
+    fun activeSlidesFor(settings: AppStateSettings): List<SlideItem> =
+        slides.filter { it.enabled && (it.type != "iduladha_qurban" || settings.infoQurban.enabled) }
+
     val totalDurationSeconds: Int
         get() = activeSlides.sumOf { it.duration.coerceIn(4, 120) }
 
@@ -925,22 +929,37 @@ data class SwitchSettings(
     val staticIpLastOctet: Int = 250,
     val usbPort: String = "/dev/ttyUSB0",
     val baudRate: Int = 9600,
-    val boardProfile: String = "esp32_8", // "esp32_8" | "wemos_4" | "wemos_2" | "usb_relay_2"
+    val boardProfile: String = BOARD_ESP32, // "usb_relay" | "esp32" | "wemos_d1"
     val switches: List<SwitchChannelConfig> = defaultSwitchChannels()
 ) {
-    fun maxRelayPins(): Int = when (boardProfile.lowercase()) {
-        "usb_relay_1" -> 1
-        "wemos_2", "usb_relay_2" -> 2
-        "wemos_4" -> 4
+    fun normalizedBoardProfile(): String = normalizeBoardProfile(boardProfile)
+
+    fun maxRelayPins(): Int = when (normalizedBoardProfile()) {
+        BOARD_USB_RELAY -> 2
+        BOARD_WEMOS_D1 -> 4
         else -> 8
     }
 
-    fun isPlugAndPlayUsbRelay(): Boolean = when (boardProfile.lowercase()) {
-        "usb_relay_1", "usb_relay_2" -> true
-        else -> false
-    }
+    fun isPlugAndPlayUsbRelay(): Boolean = normalizedBoardProfile() == BOARD_USB_RELAY
 
     companion object {
+        const val BOARD_USB_RELAY = "usb_relay"
+        const val BOARD_ESP32 = "esp32"
+        const val BOARD_WEMOS_D1 = "wemos_d1"
+        const val MAX_RELAY_PINS = 8
+
+        fun normalizeBoardProfile(profile: String?): String = when (profile?.trim()?.lowercase()) {
+            BOARD_USB_RELAY, "usb_relay_1", "usb_relay_2" -> BOARD_USB_RELAY
+            BOARD_WEMOS_D1, "wemos_4", "wemos_2", "wemos" -> BOARD_WEMOS_D1
+            else -> BOARD_ESP32
+        }
+
+        fun nextAvailablePin(switches: List<SwitchChannelConfig>, maxPins: Int = MAX_RELAY_PINS): Int {
+            val used = switches.map { it.pin }.toSet()
+            return (1..maxPins).firstOrNull { it !in used }
+                ?: ((switches.maxOfOrNull { it.pin } ?: 0) + 1).coerceIn(1, maxPins)
+        }
+
         private fun acSchedules(): Map<String, PrayerSwitchSchedule> = linkedMapOf(
             "fajr" to PrayerSwitchSchedule(onOffset = 60, offOffset = 30),
             "dhuhr" to PrayerSwitchSchedule(onOffset = 90, offOffset = 60),
@@ -951,8 +970,8 @@ data class SwitchSettings(
 
         fun defaultSwitchChannels(): List<SwitchChannelConfig> = listOf(
             SwitchChannelConfig(
-                id = "lampu_dalam",
-                name = "LAMPU DALAM",
+                id = "saklar_1",
+                name = "SAKLAR 1",
                 pin = 1,
                 enabled = true,
                 schedules = linkedMapOf(
@@ -964,8 +983,8 @@ data class SwitchSettings(
                 )
             ),
             SwitchChannelConfig(
-                id = "lampu_luar",
-                name = "LAMPU LUAR",
+                id = "saklar_2",
+                name = "SAKLAR 2",
                 pin = 2,
                 enabled = true,
                 schedules = linkedMapOf(
@@ -977,29 +996,29 @@ data class SwitchSettings(
                 )
             ),
             SwitchChannelConfig(
-                id = "ac_1",
-                name = "AC SATU",
+                id = "saklar_3",
+                name = "SAKLAR 3",
                 pin = 3,
                 enabled = true,
                 schedules = acSchedules()
             ),
             SwitchChannelConfig(
-                id = "ac_2",
-                name = "AC DUA",
+                id = "saklar_4",
+                name = "SAKLAR 4",
                 pin = 4,
                 enabled = true,
                 schedules = acSchedules()
             ),
             SwitchChannelConfig(
-                id = "ac_3",
-                name = "AC TIGA",
+                id = "saklar_5",
+                name = "SAKLAR 5",
                 pin = 5,
                 enabled = true,
                 schedules = acSchedules()
             ),
             SwitchChannelConfig(
-                id = "audio_luar",
-                name = "AUDIO LUAR",
+                id = "saklar_6",
+                name = "SAKLAR 6",
                 pin = 6,
                 enabled = true,
                 triggerMode = "state",
@@ -1009,8 +1028,8 @@ data class SwitchSettings(
                 offStateOffset = 5
             ),
             SwitchChannelConfig(
-                id = "audio_dalam",
-                name = "AUDIO DALAM",
+                id = "saklar_7",
+                name = "SAKLAR 7",
                 pin = 7,
                 enabled = true,
                 triggerMode = "state",
@@ -1194,7 +1213,7 @@ data class ScreenTextsSettings(
 
 @Serializable
 data class AppStateSettings(
-    val schemaVersion: Int = 5,
+    val schemaVersion: Int = 6,
     val onboardingCompleted: Boolean = false,
     val currentState: AppState = AppState.STANDBY,
     val brand: BrandSettings = BrandSettings(),
@@ -1254,6 +1273,6 @@ data class AppStateSettings(
      * Resolves enabled [SlideshowGroup]s targeting the specified [state] that contain at least one enabled slide.
      */
     fun resolveGroupsForState(state: SlideshowTargetState): List<SlideshowGroup> {
-        return slideGroups.filter { it.enabled && it.matchesState(state) && it.activeSlides.isNotEmpty() }
+        return slideGroups.filter { it.enabled && it.matchesState(state) && it.activeSlidesFor(this).isNotEmpty() }
     }
 }

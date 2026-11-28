@@ -69,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusDirection
@@ -180,6 +181,7 @@ val LocalRightPaneOverlayHost = compositionLocalOf<SettingsOverlayHostState?> { 
 val LocalModalOverlayHost = compositionLocalOf<SettingsOverlayHostState?> { null }
 val LocalOverlayLayerDepth = compositionLocalOf { 0 }
 val LocalIsActiveFocusLayer = compositionLocalOf { true }
+val LocalRecordFocusMemory = compositionLocalOf { true }
 
 /**
  * Synchronizes Mouse Hover (`PointerEventType.Enter`) directly to D-Pad/Keyboard Focus
@@ -194,9 +196,10 @@ fun Modifier.syncHoverToFocus(
     val isActiveLayer = LocalIsActiveFocusLayer.current
     val layerDepth = LocalOverlayLayerDepth.current
     val rightPaneHost = LocalRightPaneOverlayHost.current
+    val recordFocusMemory = LocalRecordFocusMemory.current
 
     val tracked = this.onFocusChanged { state ->
-        if (state.isFocused) {
+        if (state.isFocused && recordFocusMemory) {
             rightPaneHost?.recordFocus(layerDepth, focusRequester)
         }
     }
@@ -829,9 +832,10 @@ fun HybridNumberStepper(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
+            .alpha(if (enabled) 1f else 0.45f)
             .background(
                 when {
-                    !enabled -> TvSurfaceRow.copy(alpha = 0.4f)
+                    !enabled -> Color(0xFF1E293B).copy(alpha = 0.45f)
                     isFocused -> TvSurfaceRowFocused
                     else -> TvSurfaceRow
                 }
@@ -992,7 +996,14 @@ fun HybridInlineOptionStepper(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(if (isFocused) TvSurfaceRowFocused else TvSurfaceRow)
+            .alpha(if (enabled) 1f else 0.45f)
+            .background(
+                when {
+                    !enabled -> Color(0xFF1E293B).copy(alpha = 0.45f)
+                    isFocused -> TvSurfaceRowFocused
+                    else -> TvSurfaceRow
+                }
+            )
             .border(
                 width = if (isFocused) 2.5.dp else 1.dp,
                 color = if (isFocused) TvFocusCyan else TvSurfaceBorder,
@@ -1713,6 +1724,7 @@ fun HybridTextInput(
     placeholder: String = "",
     singleLine: Boolean = true,
     keyboardType: KeyboardType = KeyboardType.Text,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier,
     debounceMs: Long = 250L,
     onSubmit: (() -> Unit)? = null
@@ -1816,6 +1828,8 @@ fun HybridTextInput(
                         latestOnValueChange(sanitized.text)
                     }
                 },
+                enabled = enabled,
+                readOnly = !enabled,
                 singleLine = singleLine,
                 maxLines = if (singleLine) 1 else 6,
                 keyboardOptions = KeyboardOptions(
@@ -1834,16 +1848,21 @@ fun HybridTextInput(
                     }
                 ),
                 textStyle = TextStyle(
-                    color = Color(0xFFF8FAFC),
+                    color = if (enabled) Color(0xFFF8FAFC) else Color(0xFF64748B),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold
                 ),
                 cursorBrush = SolidColor(TvFocusCyan),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .alpha(if (enabled) 1f else 0.45f)
                     .clip(RoundedCornerShape(12.dp))
                     .background(
-                        if (isFocused) TvSurfaceRowFocused else TvSurfaceRow
+                        when {
+                            !enabled -> Color(0xFF1E293B).copy(alpha = 0.45f)
+                            isFocused -> TvSurfaceRowFocused
+                            else -> TvSurfaceRow
+                        }
                     )
                     .border(
                         width = if (isFocused) 2.5.dp else 1.dp,

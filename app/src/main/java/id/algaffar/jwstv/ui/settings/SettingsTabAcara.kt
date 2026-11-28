@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.PlayArrow
@@ -832,9 +833,51 @@ fun IdulFitriSettingsTab(
     }
 }
 
+@Composable
+fun IdulAdhaSettingsTab(
+    settings: AppStateSettings,
+    actions: SettingsActions
+) {
+    val adha = settings.idulAdha
+
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        HybridSectionCard(
+            title = "Petugas Sholat Idul Adha",
+            subtitle = "Kelola nama Khotib, Imam, dan Bilal/Muadzin untuk Hari Raya Idul Adha"
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HybridTextInput(
+                    label = "Khotib Idul Adha",
+                    value = adha.petugas.khotib,
+                    onValueChange = { v -> actions.onUpdateSettings { prev -> prev.copy(idulAdha = prev.idulAdha.copy(petugas = prev.idulAdha.petugas.copy(khotib = v))) } },
+                    modifier = Modifier.weight(1f)
+                )
+                HybridTextInput(
+                    label = "Imam Idul Adha",
+                    value = adha.petugas.imam,
+                    onValueChange = { v -> actions.onUpdateSettings { prev -> prev.copy(idulAdha = prev.idulAdha.copy(petugas = prev.idulAdha.petugas.copy(imam = v))) } },
+                    modifier = Modifier.weight(1f)
+                )
+                HybridTextInput(
+                    label = "Bilal / Muadzin",
+                    value = adha.petugas.bilal,
+                    onValueChange = { v -> actions.onUpdateSettings { prev -> prev.copy(idulAdha = prev.idulAdha.copy(petugas = prev.idulAdha.petugas.copy(bilal = v))) } },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        TimeSlotListCard(
+            title = "Slot Jam Tayang Idul Adha (${adha.timeSlots.size} Slot)",
+            slots = adha.timeSlots,
+            onUpdateSlots = { updated -> actions.onUpdateSettings { prev -> prev.copy(idulAdha = prev.idulAdha.copy(timeSlots = updated)) } }
+        )
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun IdulAdhaQurbanSettingsTab(
+fun QurbanGroupsSettingsTab(
     settings: AppStateSettings,
     actions: SettingsActions
 ) {
@@ -878,45 +921,6 @@ fun IdulAdhaQurbanSettingsTab(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        HybridSectionCard(
-            title = "Mode Hari Raya Idul Adha & Sosialisasi Info Qurban",
-            subtitle = "Kelola jadwal Hari Raya Idul Adha, petugas, serta daftar kelompok peserta Qurban"
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                HybridToggleRow(
-                    label = "Aktifkan Mode Idul Adha",
-                    checked = adha.enabled,
-                    onCheckedChange = { v -> actions.onUpdateSettings { prev -> prev.copy(idulAdha = prev.idulAdha.copy(enabled = v)) } },
-                    modifier = Modifier.weight(1f)
-                )
-                HybridToggleRow(
-                    label = "Aktifkan Mode Info Qurban",
-                    checked = settings.infoQurban.enabled,
-                    onCheckedChange = { v -> actions.onUpdateSettings { prev -> prev.copy(infoQurban = prev.infoQurban.copy(enabled = v)) } },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HybridTextInput(
-                    label = "Khotib Idul Adha",
-                    value = adha.petugas.khotib,
-                    onValueChange = { v -> actions.onUpdateSettings { prev -> prev.copy(idulAdha = prev.idulAdha.copy(petugas = prev.idulAdha.petugas.copy(khotib = v))) } },
-                    modifier = Modifier.weight(1f)
-                )
-                HybridTextInput(
-                    label = "Imam Idul Adha",
-                    value = adha.petugas.imam,
-                    onValueChange = { v -> actions.onUpdateSettings { prev -> prev.copy(idulAdha = prev.idulAdha.copy(petugas = prev.idulAdha.petugas.copy(imam = v))) } },
-                    modifier = Modifier.weight(1f)
-                )
-                HybridTextInput(
-                    label = "Bilal / Muadzin",
-                    value = adha.petugas.bilal,
-                    onValueChange = { v -> actions.onUpdateSettings { prev -> prev.copy(idulAdha = prev.idulAdha.copy(petugas = prev.idulAdha.petugas.copy(bilal = v))) } },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
 
         HybridSectionCard(
             title = "Kelompok Peserta Qurban (${groups.size} Kelompok)",
@@ -1094,12 +1098,6 @@ fun IdulAdhaQurbanSettingsTab(
                 }
             }
         }
-
-        TimeSlotListCard(
-            title = "Slot Jam Tayang Idul Adha (${adha.timeSlots.size} Slot)",
-            slots = adha.timeSlots,
-            onUpdateSlots = { updated -> actions.onUpdateSettings { prev -> prev.copy(idulAdha = prev.idulAdha.copy(timeSlots = updated)) } }
-        )
     }
 }
 
@@ -1676,37 +1674,39 @@ fun ScreensaverStateSettingsTab(
                 checked = ss.enabled,
                 onCheckedChange = { v -> actions.onUpdateSettings { it.copy(screensaver = ss.copy(enabled = v)) } }
             )
-            HybridTextInput(
-                label = "Pesan Tampilan Screensaver",
-                value = ss.message,
-                onValueChange = { v -> actions.onUpdateSettings { it.copy(screensaver = ss.copy(message = v)) } }
-            )
+            if (ss.enabled) {
+                HybridTextInput(
+                    label = "Pesan Tampilan Screensaver",
+                    value = ss.message,
+                    onValueChange = { v -> actions.onUpdateSettings { it.copy(screensaver = ss.copy(message = v)) } }
+                )
 
-            ss.schedules.forEachIndexed { idx, sched ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(palette.bgPrimary.copy(alpha = 0.8f))
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    HybridTextInput("Mulai (HH:mm)", sched.startTime, { v ->
-                        val list = ss.schedules.toMutableList(); list[idx] = sched.copy(startTime = v)
-                        actions.onUpdateSettings { it.copy(screensaver = ss.copy(schedules = list)) }
-                    }, modifier = Modifier.weight(1f))
-                    HybridTextInput("Selesai (HH:mm)", sched.endTime, { v ->
-                        val list = ss.schedules.toMutableList(); list[idx] = sched.copy(endTime = v)
-                        actions.onUpdateSettings { it.copy(screensaver = ss.copy(schedules = list)) }
-                    }, modifier = Modifier.weight(1f))
-                    HybridButton(if (sched.enabled) "AKTIF" else "OFF", isPrimary = sched.enabled, onClick = {
-                        val list = ss.schedules.toMutableList(); list[idx] = sched.copy(enabled = !sched.enabled)
-                        actions.onUpdateSettings { it.copy(screensaver = ss.copy(schedules = list)) }
-                    })
-                    HybridButton("Hapus", icon = Icons.Default.Delete, isDanger = true, onClick = {
-                        actions.onUpdateSettings { it.copy(screensaver = ss.copy(schedules = ss.schedules.filterIndexed { i, _ -> i != idx })) }
-                    })
+                ss.schedules.forEachIndexed { idx, sched ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.bgPrimary.copy(alpha = 0.8f))
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HybridTextInput("Mulai (HH:mm)", sched.startTime, { v ->
+                            val list = ss.schedules.toMutableList(); list[idx] = sched.copy(startTime = v)
+                            actions.onUpdateSettings { it.copy(screensaver = ss.copy(schedules = list)) }
+                        }, modifier = Modifier.weight(1f))
+                        HybridTextInput("Selesai (HH:mm)", sched.endTime, { v ->
+                            val list = ss.schedules.toMutableList(); list[idx] = sched.copy(endTime = v)
+                            actions.onUpdateSettings { it.copy(screensaver = ss.copy(schedules = list)) }
+                        }, modifier = Modifier.weight(1f))
+                        HybridButton(if (sched.enabled) "AKTIF" else "OFF", isPrimary = sched.enabled, onClick = {
+                            val list = ss.schedules.toMutableList(); list[idx] = sched.copy(enabled = !sched.enabled)
+                            actions.onUpdateSettings { it.copy(screensaver = ss.copy(schedules = list)) }
+                        })
+                        HybridButton("Hapus", icon = Icons.Default.Delete, isDanger = true, onClick = {
+                            actions.onUpdateSettings { it.copy(screensaver = ss.copy(schedules = ss.schedules.filterIndexed { i, _ -> i != idx })) }
+                        })
+                    }
                 }
             }
         }
@@ -1726,78 +1726,106 @@ fun ScreensaverStateSettingsTab(
 }
 
 @Composable
-fun LiveAndCctvSettingsTab(
+fun MakkahLiveSettingsTab(
+    settings: AppStateSettings,
+    actions: SettingsActions
+) {
+    val live = settings.live
+    LiveChannelSettingsTab(
+        channelTitle = "Makkah Live",
+        channelSubtitle = "Siaran langsung Masjidil Haram, Makkah (YouTube & Native HLS .m3u8)",
+        sourceKey = "makkah",
+        videoIdLabel = "Preset ID Makkah Live (YouTube)",
+        videoIdValue = live.makkahVideoId,
+        onVideoIdChange = { v -> actions.onUpdateSettings { it.copy(live = it.live.copy(makkahVideoId = v)) } },
+        hlsUrlLabel = "URL HLS (.m3u8) Makkah (Opsional)",
+        hlsUrlPlaceholder = "https://.../makkah.m3u8",
+        hlsUrlValue = live.makkahHlsUrl,
+        onHlsUrlChange = { v -> actions.onUpdateSettings { it.copy(live = it.live.copy(makkahHlsUrl = v)) } },
+        settings = settings,
+        actions = actions
+    )
+}
+
+@Composable
+fun MadinahLiveSettingsTab(
+    settings: AppStateSettings,
+    actions: SettingsActions
+) {
+    val live = settings.live
+    LiveChannelSettingsTab(
+        channelTitle = "Madinah Live",
+        channelSubtitle = "Siaran langsung Masjid Nabawi, Madinah (YouTube & Native HLS .m3u8)",
+        sourceKey = "madinah",
+        videoIdLabel = "Preset ID Madinah Live (YouTube)",
+        videoIdValue = live.madinahVideoId,
+        onVideoIdChange = { v -> actions.onUpdateSettings { it.copy(live = it.live.copy(madinahVideoId = v)) } },
+        hlsUrlLabel = "URL HLS (.m3u8) Madinah (Opsional)",
+        hlsUrlPlaceholder = "https://.../madinah.m3u8",
+        hlsUrlValue = live.madinahHlsUrl,
+        onHlsUrlChange = { v -> actions.onUpdateSettings { it.copy(live = it.live.copy(madinahHlsUrl = v)) } },
+        settings = settings,
+        actions = actions
+    )
+}
+
+@Composable
+private fun LiveChannelSettingsTab(
+    channelTitle: String,
+    channelSubtitle: String,
+    sourceKey: String,
+    videoIdLabel: String,
+    videoIdValue: String,
+    onVideoIdChange: (String) -> Unit,
+    hlsUrlLabel: String,
+    hlsUrlPlaceholder: String,
+    hlsUrlValue: String,
+    onHlsUrlChange: (String) -> Unit,
     settings: AppStateSettings,
     actions: SettingsActions
 ) {
     val palette = LocalJwsTheme.current
     val live = settings.live
+    val isLiveRunning = actions.isLiveActiveNow || live.directLiveEnabled
+    val isThisChannelActive = isLiveRunning && live.source == sourceKey
 
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        // 1. Live YouTube On-Demand & Presets
         HybridSectionCard(
-            title = "Mode Live YouTube (Makkah / Madinah / Kustom — Putar Langsung)",
-            subtitle = if (actions.isLiveActiveNow) "STATUS: SIARAN LANGSUNG SEDANG TAYANG" else "Putar siaran langsung seketika dengan preset durasi"
+            title = "Kontrol Putar $channelTitle",
+            subtitle = if (isThisChannelActive) "STATUS: $channelTitle SEDANG TAYANG" else channelSubtitle
         ) {
-            HybridSegmentedRow(
-                options = listOf("makkah" to "Makkah Live", "madinah" to "Madinah Live", "custom" to "YouTube Kustom"),
-                selectedId = live.source,
-                onSelect = { src -> actions.onUpdateSettings { it.copy(live = live.copy(source = src)) } }
-            )
-
-            if (live.source == "custom") {
-                HybridTextInput(
-                    label = "URL atau Video ID YouTube Kustom",
-                    value = live.customVideoId,
-                    placeholder = "https://www.youtube.com/watch?v=... atau Video ID",
-                    onValueChange = { v -> actions.onUpdateSettings { it.copy(live = live.copy(customVideoId = v)) } }
-                )
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HybridTextInput(
-                    label = "Preset ID Makkah Live (YouTube)",
-                    value = live.makkahVideoId,
-                    onValueChange = { v -> actions.onUpdateSettings { it.copy(live = live.copy(makkahVideoId = v)) } },
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (isThisChannelActive) {
+                    HybridButton(
+                        label = "Hentikan $channelTitle",
+                        icon = Icons.Default.Stop,
+                        isDanger = true,
+                        onClick = actions.onStopDirectLive
+                    )
+                } else {
+                    HybridButton(
+                        label = "Mulai Putar $channelTitle",
+                        icon = Icons.Default.PlayArrow,
+                        isPrimary = true,
+                        onClick = {
+                            actions.onUpdateSettings { it.copy(live = it.live.copy(source = sourceKey)) }
+                            actions.onStartDirectLive(sourceKey, "", live.directLiveDurationMinutes)
+                        }
+                    )
+                    if (isLiveRunning) {
+                        HybridButton(
+                            label = "Hentikan Live Aktif",
+                            icon = Icons.Default.Stop,
+                            isDanger = true,
+                            onClick = actions.onStopDirectLive
+                        )
+                    }
+                }
+                HybridToggleRow(
+                    label = "Bisukan Suara (Mute)",
+                    checked = live.muted,
+                    onCheckedChange = { v -> actions.onUpdateSettings { it.copy(live = it.live.copy(muted = v)) } },
                     modifier = Modifier.weight(1f)
-                )
-                HybridTextInput(
-                    label = "Preset ID Madinah Live (YouTube)",
-                    value = live.madinahVideoId,
-                    onValueChange = { v -> actions.onUpdateSettings { it.copy(live = live.copy(madinahVideoId = v)) } },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            HybridToggleRow(
-                label = "Utamakan Native ExoPlayer HLS (.m3u8) — Lebih Hemat RAM di STB 2GB",
-                checked = live.preferNativeHls,
-                onCheckedChange = { v -> actions.onUpdateSettings { it.copy(live = live.copy(preferNativeHls = v)) } }
-            )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HybridTextInput(
-                    label = "URL HLS (.m3u8) Makkah (Opsional)",
-                    value = live.makkahHlsUrl,
-                    placeholder = "https://.../makkah.m3u8",
-                    onValueChange = { v -> actions.onUpdateSettings { it.copy(live = live.copy(makkahHlsUrl = v)) } },
-                    modifier = Modifier.weight(1f)
-                )
-                HybridTextInput(
-                    label = "URL HLS (.m3u8) Madinah (Opsional)",
-                    value = live.madinahHlsUrl,
-                    placeholder = "https://.../madinah.m3u8",
-                    onValueChange = { v -> actions.onUpdateSettings { it.copy(live = live.copy(madinahHlsUrl = v)) } },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            if (live.source == "custom") {
-                HybridTextInput(
-                    label = "URL Stream HLS Kustom (.m3u8) — Opsional",
-                    value = live.customStreamUrl,
-                    placeholder = "https://.../stream.m3u8 (kosongkan jika pakai YouTube ID)",
-                    onValueChange = { v -> actions.onUpdateSettings { it.copy(live = live.copy(customStreamUrl = v)) } }
                 )
             }
 
@@ -1807,31 +1835,115 @@ fun LiveAndCctvSettingsTab(
                 selectedId = live.directLiveDurationMinutes.toString(),
                 onSelect = { d ->
                     d.toIntOrNull()?.let { mins ->
-                        actions.onUpdateSettings { it.copy(live = live.copy(directLiveDurationMinutes = mins)) }
+                        actions.onUpdateSettings { it.copy(live = it.live.copy(directLiveDurationMinutes = mins)) }
+                    }
+                }
+            )
+        }
+
+        HybridSectionCard(
+            title = "Sumber Stream $channelTitle",
+            subtitle = "Konfigurasi Video ID YouTube & URL HLS (.m3u8) khusus $channelTitle"
+        ) {
+            HybridTextInput(
+                label = videoIdLabel,
+                value = videoIdValue,
+                onValueChange = onVideoIdChange
+            )
+
+            HybridToggleRow(
+                label = "Utamakan Native ExoPlayer HLS (.m3u8) — Lebih Hemat RAM di STB 2GB",
+                checked = live.preferNativeHls,
+                onCheckedChange = { v -> actions.onUpdateSettings { it.copy(live = it.live.copy(preferNativeHls = v)) } }
+            )
+
+            HybridTextInput(
+                label = hlsUrlLabel,
+                value = hlsUrlValue,
+                placeholder = hlsUrlPlaceholder,
+                onValueChange = onHlsUrlChange
+            )
+        }
+    }
+}
+
+@Composable
+fun LiveAndCctvSettingsTab(
+    settings: AppStateSettings,
+    actions: SettingsActions
+) {
+    val palette = LocalJwsTheme.current
+    val live = settings.live
+    val isLiveRunning = actions.isLiveActiveNow || live.directLiveEnabled
+    val isCustomActive = isLiveRunning && live.source == "custom"
+
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        HybridSectionCard(
+            title = "Mode Live YouTube / HLS Kustom",
+            subtitle = if (isCustomActive) "STATUS: SIARAN KUSTOM SEDANG TAYANG" else "Putar siaran langsung kajian/acara masjid via YouTube atau URL HLS (.m3u8)"
+        ) {
+            HybridTextInput(
+                label = "URL atau Video ID YouTube Kustom",
+                value = live.customVideoId,
+                placeholder = "https://www.youtube.com/watch?v=... atau Video ID",
+                onValueChange = { v -> actions.onUpdateSettings { it.copy(live = it.live.copy(customVideoId = v)) } }
+            )
+
+            HybridToggleRow(
+                label = "Utamakan Native ExoPlayer HLS (.m3u8) — Lebih Hemat RAM di STB 2GB",
+                checked = live.preferNativeHls,
+                onCheckedChange = { v -> actions.onUpdateSettings { it.copy(live = it.live.copy(preferNativeHls = v)) } }
+            )
+
+            HybridTextInput(
+                label = "URL Stream HLS Kustom (.m3u8) — Opsional",
+                value = live.customStreamUrl,
+                placeholder = "https://.../stream.m3u8 (kosongkan jika pakai YouTube ID)",
+                onValueChange = { v -> actions.onUpdateSettings { it.copy(live = it.live.copy(customStreamUrl = v)) } }
+            )
+
+            Text("DURASI PUTAR LANGSUNG", color = palette.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            HybridSegmentedRow(
+                options = listOf("15" to "15 Menit", "30" to "30 Menit", "60" to "60 Menit", "0" to "Non-Stop"),
+                selectedId = live.directLiveDurationMinutes.toString(),
+                onSelect = { d ->
+                    d.toIntOrNull()?.let { mins ->
+                        actions.onUpdateSettings { it.copy(live = it.live.copy(directLiveDurationMinutes = mins)) }
                     }
                 }
             )
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (actions.isLiveActiveNow || live.directLiveEnabled) {
+                if (isCustomActive) {
                     HybridButton(
-                        label = "Hentikan Siaran Live",
+                        label = "Hentikan Siaran Kustom",
                         icon = Icons.Default.Stop,
                         isDanger = true,
                         onClick = actions.onStopDirectLive
                     )
                 } else {
                     HybridButton(
-                        label = "Mulai Putar Live Sekarang",
+                        label = "Mulai Putar Live Kustom",
                         icon = Icons.Default.PlayArrow,
                         isPrimary = true,
-                        onClick = { actions.onStartDirectLive(live.source, live.customVideoId, live.directLiveDurationMinutes) }
+                        onClick = {
+                            actions.onUpdateSettings { it.copy(live = it.live.copy(source = "custom")) }
+                            actions.onStartDirectLive("custom", live.customVideoId, live.directLiveDurationMinutes)
+                        }
                     )
+                    if (isLiveRunning) {
+                        HybridButton(
+                            label = "Hentikan Live Aktif",
+                            icon = Icons.Default.Stop,
+                            isDanger = true,
+                            onClick = actions.onStopDirectLive
+                        )
+                    }
                 }
                 HybridToggleRow(
                     label = "Bisukan Suara (Mute)",
                     checked = live.muted,
-                    onCheckedChange = { v -> actions.onUpdateSettings { it.copy(live = live.copy(muted = v)) } },
+                    onCheckedChange = { v -> actions.onUpdateSettings { it.copy(live = it.live.copy(muted = v)) } },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -1847,9 +1959,15 @@ fun SwitchHardwareSettingsTab(
 ) {
     val palette = LocalJwsTheme.current
     val sw = settings.switchSettings
-    var selectedId by remember { mutableStateOf(sw.switches.firstOrNull()?.id ?: "hardware") }
+    val normalizedProfile = sw.normalizedBoardProfile()
+    val isUsbRelay = normalizedProfile == id.algaffar.jwstv.domain.model.SwitchSettings.BOARD_USB_RELAY
+
+    val maxPins = sw.maxRelayPins()
+    val visibleSwitches = sw.switches.filter { it.pin in 1..maxPins }
+
+    var selectedId by remember { mutableStateOf(visibleSwitches.firstOrNull()?.id ?: "hardware") }
     val selectedIdx = sw.switches.indexOfFirst { it.id == selectedId }
-    val selectedChannel = sw.switches.getOrNull(selectedIdx)
+    val selectedChannel = sw.switches.getOrNull(selectedIdx)?.takeIf { it.pin in 1..maxPins }
 
     val prayerLabels = remember {
         listOf(
@@ -1881,222 +1999,257 @@ fun SwitchHardwareSettingsTab(
         }
     }
 
-    val maxPins = sw.maxRelayPins()
-    val visibleSwitches = sw.switches.filter { it.pin in 1..maxPins }
-
-    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        HybridSectionCard(
-            title = "Profil Board & Jumlah Pin Relay ($maxPins Pin Aktif)",
-            subtitle = "Pilih tipe modul relay (USB Relay 2-Channel HID Plug & Play tanpa mikrokontroler, ESP32 8-Pin, atau Wemos D1 Mini 4/2-Pin)"
-        ) {
-            HybridSegmentedRow(
-                options = listOf(
-                    "usb_relay_2" to "USB Relay 2-Ch (HID Plug & Play)",
-                    "esp32_8" to "ESP32 (8 Pin)",
-                    "wemos_4" to "Wemos D1 (4 Pin)",
-                    "wemos_2" to "Wemos D1 (2 Pin)"
-                ),
-                selectedId = sw.boardProfile,
-                onSelect = { profile ->
-                    val newMax = when (profile) {
-                        "usb_relay_1" -> 1
-                        "wemos_2", "usb_relay_2" -> 2
-                        "wemos_4" -> 4
-                        else -> 8
-                    }
-                    if (selectedChannel != null && selectedChannel.pin > newMax) {
-                        selectedId = "hardware"
-                    }
-                    actions.onUpdateSettings { prev ->
-                        val nextConn = if (profile == "usb_relay_2" || profile == "usb_relay_1") {
-                            "usb"
-                        } else {
-                            prev.switchSettings.connectionType
-                        }
-                        prev.copy(
-                            switchSettings = prev.switchSettings.copy(
-                                boardProfile = profile,
-                                connectionType = nextConn
-                            )
-                        )
-                    }
-                }
+    fun addChannel() {
+        val nextPin = id.algaffar.jwstv.domain.model.SwitchSettings.nextAvailablePin(sw.switches, maxPins)
+        val newId = "ch_${System.currentTimeMillis()}_$nextPin"
+        val newChannel = id.algaffar.jwstv.domain.model.SwitchChannelConfig(
+            id = newId,
+            name = "SAKLAR $nextPin",
+            pin = nextPin,
+            enabled = true,
+            schedules = id.algaffar.jwstv.domain.model.SwitchChannelConfig.defaultEmptyPrayerSchedules()
+        )
+        actions.onUpdateSettings { prev ->
+            val limit = prev.switchSettings.maxRelayPins()
+            if (prev.switchSettings.switches.count { it.pin in 1..limit } >= limit) {
+                return@onUpdateSettings prev
+            }
+            prev.copy(
+                switchSettings = prev.switchSettings.copy(
+                    switches = prev.switchSettings.switches + newChannel
+                )
             )
         }
+        selectedId = newId
+    }
 
-        HybridSectionCard(
-            title = "Pilih Konfigurasi / Channel Saklar ($maxPins Pin)",
-            subtitle = "Pilih channel untuk mengatur jadwal otomatis berdasarkan waktu sholat atau transisi state layar"
-        ) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                HybridButton(
-                    label = "⚙ Konfigurasi Hardware",
-                    isPrimary = selectedId == "hardware",
-                    onClick = { selectedId = "hardware" }
+    fun deleteChannel(channelId: String) {
+        val remaining = visibleSwitches.filterNot { it.id == channelId }
+        actions.onUpdateSettings { prev ->
+            prev.copy(
+                switchSettings = prev.switchSettings.copy(
+                    switches = prev.switchSettings.switches.filterNot { it.id == channelId }
                 )
-                visibleSwitches.forEach { ch ->
-                    val isPinOn = actions.relayPinStates[ch.pin] == true
-                    val activeTag = if (ch.enabled) "•" else ""
-                    HybridButton(
-                        label = "PIN ${ch.pin}: ${ch.name} $activeTag".trim(),
-                        isPrimary = selectedId == ch.id || isPinOn,
-                        onClick = { selectedId = ch.id }
-                    )
-                }
+            )
+        }
+        selectedId = remaining.firstOrNull()?.id ?: "hardware"
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        HybridSectionCard(
+            title = "Saklar Otomatis",
+            subtitle = if (sw.enabled) "Otomasi relay aktif — pilih board & atur channel" else "Aktifkan untuk mengatur board dan jadwal saklar"
+        ) {
+            HybridToggleRow(
+                label = "Aktifkan Otomasi Saklar Relay",
+                checked = sw.enabled,
+                onCheckedChange = { v -> actions.onUpdateSettings { it.copy(switchSettings = sw.copy(enabled = v)) } }
+            )
+            if (sw.enabled) {
+                HybridSegmentedRow(
+                    options = listOf(
+                        id.algaffar.jwstv.domain.model.SwitchSettings.BOARD_USB_RELAY to "USB Relay (HID Plug & Play)",
+                        id.algaffar.jwstv.domain.model.SwitchSettings.BOARD_ESP32 to "ESP32",
+                        id.algaffar.jwstv.domain.model.SwitchSettings.BOARD_WEMOS_D1 to "Wemos D1"
+                    ),
+                    selectedId = normalizedProfile,
+                    onSelect = { profile ->
+                        val newMax = when (profile) {
+                            id.algaffar.jwstv.domain.model.SwitchSettings.BOARD_USB_RELAY -> 2
+                            id.algaffar.jwstv.domain.model.SwitchSettings.BOARD_WEMOS_D1 -> 4
+                            else -> 8
+                        }
+                        if (selectedChannel != null && selectedChannel.pin > newMax) {
+                            selectedId = sw.switches.firstOrNull { it.pin in 1..newMax }?.id ?: "hardware"
+                        }
+                        actions.onUpdateSettings { prev ->
+                            val nextConn = if (profile == id.algaffar.jwstv.domain.model.SwitchSettings.BOARD_USB_RELAY) {
+                                "usb"
+                            } else {
+                                prev.switchSettings.connectionType
+                            }
+                            prev.copy(
+                                switchSettings = prev.switchSettings.copy(
+                                    boardProfile = profile,
+                                    connectionType = nextConn
+                                )
+                            )
+                        }
+                    }
+                )
             }
         }
 
-        if (selectedId == "hardware" || selectedChannel == null || selectedChannel.pin > maxPins) {
+        if (sw.enabled) {
             HybridSectionCard(
-                title = "Konfigurasi Hardware Relay (WiFi HTTP, USB HID & USB Serial OTG)",
-                subtitle = "Atur mode koneksi ke modul relay ($maxPins channel) dan aktifkan otomasi saklar"
+                title = "Channel Saklar (${visibleSwitches.size}/$maxPins Channel)",
+                subtitle = "Pilih koneksi hardware atau kelola channel relay"
             ) {
-                HybridToggleRow(
-                    label = "Aktifkan Otomasi Saklar Relay ($maxPins Pin)",
-                    checked = sw.enabled,
-                    onCheckedChange = { v -> actions.onUpdateSettings { it.copy(switchSettings = sw.copy(enabled = v)) } }
-                )
-                HybridSegmentedRow(
-                    options = listOf(
-                        "wifi" to "Mode Koneksi: WiFi HTTP Relay",
-                        "usb" to "Mode Koneksi: USB OTG (HID / Serial)"
-                    ),
-                    selectedId = sw.connectionType,
-                    onSelect = { ct -> actions.onUpdateSettings { it.copy(switchSettings = sw.copy(connectionType = ct)) } }
-                )
-                if (sw.connectionType == "wifi") {
-                    Text(
-                        text = "MODE JARINGAN WIFI RELAY (ONLINE VS OFFLINE)",
-                        color = palette.textSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    HybridSegmentedRow(
-                        options = listOf(
-                            "online" to "ONLINE (Gabung WiFi Masjid • Fitur Live Aktif)",
-                            "offline_ap" to "OFFLINE (Hotspot AP Mandiri 192.168.4.1)"
-                        ),
-                        selectedId = sw.wifiMode.ifBlank { "online" },
-                        onSelect = { mode ->
-                            actions.onUpdateSettings { prev ->
-                                val nextIp = if (mode == "offline_ap") "192.168.4.1" else prev.switchSettings.wifiIp
-                                prev.copy(
-                                    switchSettings = prev.switchSettings.copy(
-                                        wifiMode = mode,
-                                        wifiIp = nextIp
-                                    )
-                                )
-                            }
-                        }
-                    )
-
-                    HybridTextInput(
-                        label = "IP Address Modul WiFi Relay (LAN Privat / 192.168.4.1 untuk Mode Offline AP)",
-                        value = sw.wifiIp,
-                        placeholder = if (sw.wifiMode == "offline_ap") "192.168.4.1" else "192.168.1.250",
-                        onValueChange = { v -> actions.onUpdateSettings { it.copy(switchSettings = sw.copy(wifiIp = v)) } }
-                    )
-
-                    if (sw.wifiMode != "offline_ap") {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            HybridTextInput(
-                                label = "Nama WiFi Masjid / Hotspot TV Box (SSID)",
-                                value = sw.targetWifiSsid,
-                                placeholder = "Contoh: WiFi_Masjid_AlGaffar",
-                                onValueChange = { v -> actions.onUpdateSettings { it.copy(switchSettings = sw.copy(targetWifiSsid = v)) } },
-                                modifier = Modifier.weight(1f)
-                            )
-                            HybridTextInput(
-                                label = "Password WiFi Masjid",
-                                value = sw.targetWifiPassword,
-                                placeholder = "Password WiFi Masjid",
-                                onValueChange = { v -> actions.onUpdateSettings { it.copy(switchSettings = sw.copy(targetWifiPassword = v)) } },
-                                modifier = Modifier.weight(1f)
-                            )
-                            HybridTextInput(
-                                label = "Kunci Akhiran IP (.250)",
-                                value = sw.staticIpLastOctet.toString(),
-                                placeholder = "250",
-                                onValueChange = { raw ->
-                                    val digits = raw.filter { it.isDigit() }.toIntOrNull()?.coerceIn(0, 254) ?: 250
-                                    actions.onUpdateSettings { it.copy(switchSettings = sw.copy(staticIpLastOctet = digits)) }
-                                },
-                                modifier = Modifier.weight(0.6f)
-                            )
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        HybridButton(
-                            label = "Kirim Pengaturan WiFi ke ESP32/Wemos (via USB/WiFi)",
-                            isPrimary = true,
-                            onClick = actions.onProvisionRelayWifiConfig
-                        )
-                        if (sw.wifiMode == "offline_ap" && sw.wifiIp != "192.168.4.1") {
-                            HybridButton(
-                                label = "Set IP ke 192.168.4.1",
-                                onClick = {
-                                    actions.onUpdateSettings { it.copy(switchSettings = sw.copy(wifiIp = "192.168.4.1")) }
-                                }
-                            )
-                        }
-                    }
-                    Text(
-                        text = "Tip: Anda juga bisa mengubah Nama WiFi & Password masjid kapan saja dari HP dengan menyambung ke Hotspot 'JWS_Relay_AP' (sandi: algaffar123) lalu buka http://192.168.4.1 di browser.",
-                        color = palette.textSecondary,
-                        fontSize = 12.sp
-                    )
-                } else {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     HybridButton(
-                        label = "Deteksi & Minta Izin Modul USB Relay (USB HID / Serial OTG)",
+                        label = "⚙ Koneksi Hardware",
+                        isPrimary = selectedId == "hardware",
+                        onClick = { selectedId = "hardware" }
+                    )
+                    visibleSwitches.forEach { ch ->
+                        val isPinOn = actions.relayPinStates[ch.pin] == true
+                        val activeTag = if (ch.enabled) "•" else ""
+                        HybridButton(
+                            label = "PIN ${ch.pin}: ${ch.name} $activeTag".trim(),
+                            isPrimary = selectedId == ch.id || isPinOn,
+                            onClick = { selectedId = ch.id }
+                        )
+                    }
+                    if (visibleSwitches.size < maxPins) {
+                        HybridButton(
+                            label = "+ Tambah Channel",
+                            onClick = { addChannel() }
+                        )
+                    }
+                }
+            }
+
+            if (selectedId == "hardware" || selectedChannel == null) {
+            if (isUsbRelay) {
+                HybridSectionCard(
+                    title = "Koneksi USB Relay (HID Plug & Play)",
+                    subtitle = "Langsung colok kabel USB modul relay ke port USB TV/STB — tanpa WiFi & tanpa atur baudrate"
+                ) {
+                    HybridButton(
+                        label = "Deteksi & Minta Izin USB Relay",
                         isPrimary = true,
                         onClick = actions.onRequestUsbPermission
                     )
-                    if (sw.isPlugAndPlayUsbRelay()) {
-                        Text(
-                            text = "Mode Plug & Play Aktif (USB-Relay-2 HID / LCUS): Cukup colok kabel USB dari modul relay 2-channel ke port USB TV/STB lalu klik tombol 'Deteksi & Minta Izin' di atas. Tanpa perlu coding Arduino/ESP32.",
-                            color = Color(0xFF34D399),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    HybridTextInput(
-                        label = "Device USB (Opsional, kosongkan / biarkan default untuk deteksi otomatis)",
-                        value = sw.usbPort,
-                        placeholder = "/dev/ttyUSB0",
-                        onValueChange = { v -> actions.onUpdateSettings { it.copy(switchSettings = sw.copy(usbPort = v)) } }
-                    )
                     Text(
-                        text = "Baud Rate Serial USB (bps — khusus CH340/ESP32/Wemos, diabaikan untuk USB HID)",
-                        color = palette.textSecondary,
+                        text = "Mode Plug & Play Aktif (USB HID / LCUS): Otomatis terhubung saat modul USB Relay terpasang.",
+                        color = Color(0xFF34D399),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
                     )
+                }
+            } else {
+                val boardLabel = if (normalizedProfile == id.algaffar.jwstv.domain.model.SwitchSettings.BOARD_WEMOS_D1) "Wemos D1" else "ESP32"
+                HybridSectionCard(
+                    title = "Koneksi Hardware $boardLabel",
+                    subtitle = "Pilih koneksi WiFi HTTP atau USB Serial OTG ke modul $boardLabel"
+                ) {
                     HybridSegmentedRow(
                         options = listOf(
-                            "9600" to "9600",
-                            "19200" to "19200",
-                            "38400" to "38400",
-                            "57600" to "57600",
-                            "115200" to "115200"
+                            "wifi" to "WiFi HTTP Relay",
+                            "usb" to "USB Serial OTG"
                         ),
-                        selectedId = sw.baudRate.toString(),
-                        onSelect = { bStr ->
-                            bStr.toIntOrNull()?.let { b ->
-                                actions.onUpdateSettings { it.copy(switchSettings = sw.copy(baudRate = b)) }
+                        selectedId = sw.connectionType,
+                        onSelect = { ct -> actions.onUpdateSettings { it.copy(switchSettings = sw.copy(connectionType = ct)) } }
+                    )
+                    if (sw.connectionType == "wifi") {
+                        HybridSegmentedRow(
+                            options = listOf(
+                                "online" to "Mode Online (WiFi Masjid)",
+                                "offline_ap" to "Mode Offline (AP 192.168.4.1)"
+                            ),
+                            selectedId = sw.wifiMode.ifBlank { "online" },
+                            onSelect = { mode ->
+                                actions.onUpdateSettings { prev ->
+                                    val nextIp = if (mode == "offline_ap") "192.168.4.1" else prev.switchSettings.wifiIp
+                                    prev.copy(
+                                        switchSettings = prev.switchSettings.copy(
+                                            wifiMode = mode,
+                                            wifiIp = nextIp
+                                        )
+                                    )
+                                }
+                            }
+                        )
+
+                        HybridTextInput(
+                            label = "IP Modul Relay",
+                            value = sw.wifiIp,
+                            placeholder = if (sw.wifiMode == "offline_ap") "192.168.4.1" else "192.168.1.250",
+                            onValueChange = { v -> actions.onUpdateSettings { it.copy(switchSettings = sw.copy(wifiIp = v)) } }
+                        )
+
+                        if (sw.wifiMode != "offline_ap") {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                HybridTextInput(
+                                    label = "SSID WiFi Masjid",
+                                    value = sw.targetWifiSsid,
+                                    placeholder = "WiFi_Masjid",
+                                    onValueChange = { v -> actions.onUpdateSettings { it.copy(switchSettings = sw.copy(targetWifiSsid = v)) } },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                HybridTextInput(
+                                    label = "Password WiFi",
+                                    value = sw.targetWifiPassword,
+                                    placeholder = "Password",
+                                    onValueChange = { v -> actions.onUpdateSettings { it.copy(switchSettings = sw.copy(targetWifiPassword = v)) } },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                HybridTextInput(
+                                    label = "IP Akhir",
+                                    value = sw.staticIpLastOctet.toString(),
+                                    placeholder = "250",
+                                    onValueChange = { raw ->
+                                        val digits = raw.filter { it.isDigit() }.toIntOrNull()?.coerceIn(0, 254) ?: 250
+                                        actions.onUpdateSettings { it.copy(switchSettings = sw.copy(staticIpLastOctet = digits)) }
+                                    },
+                                    modifier = Modifier.weight(0.55f)
+                                )
                             }
                         }
-                    )
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            HybridButton(
+                                label = "Kirim Pengaturan WiFi ke $boardLabel",
+                                isPrimary = true,
+                                onClick = actions.onProvisionRelayWifiConfig
+                            )
+                            if (sw.wifiMode == "offline_ap" && sw.wifiIp != "192.168.4.1") {
+                                HybridButton(
+                                    label = "Set IP 192.168.4.1",
+                                    onClick = {
+                                        actions.onUpdateSettings { it.copy(switchSettings = sw.copy(wifiIp = "192.168.4.1")) }
+                                    }
+                                )
+                            }
+                        }
+                    } else {
+                        HybridButton(
+                            label = "Deteksi & Minta Izin USB Serial OTG",
+                            isPrimary = true,
+                            onClick = actions.onRequestUsbPermission
+                        )
+                        HybridTextInput(
+                            label = "Port USB (Opsional, kosongkan untuk otomatis)",
+                            value = sw.usbPort,
+                            placeholder = "/dev/ttyUSB0",
+                            onValueChange = { v -> actions.onUpdateSettings { it.copy(switchSettings = sw.copy(usbPort = v)) } }
+                        )
+                        HybridSegmentedRow(
+                            options = listOf(
+                                "9600" to "9600 bps",
+                                "19200" to "19200",
+                                "38400" to "38400",
+                                "57600" to "57600",
+                                "115200" to "115200"
+                            ),
+                            selectedId = sw.baudRate.toString(),
+                            onSelect = { bStr ->
+                                bStr.toIntOrNull()?.let { b ->
+                                    actions.onUpdateSettings { it.copy(switchSettings = sw.copy(baudRate = b)) }
+                                }
+                            }
+                        )
+                    }
                 }
             }
         } else {
             val isPinOn = actions.relayPinStates[selectedChannel.pin] == true
             HybridSectionCard(
-                title = "Saklar PIN ${selectedChannel.pin}: ${selectedChannel.name}",
-                subtitle = "Atur nama, status aktif, uji manual, dan jadwal ON/OFF per waktu sholat atau status aplikasi"
+                title = "Channel PIN ${selectedChannel.pin}: ${selectedChannel.name}",
+                subtitle = "Atur nama, pin relay, uji manual, dan jadwal otomatis"
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2104,13 +2257,28 @@ fun SwitchHardwareSettingsTab(
                     verticalAlignment = Alignment.Bottom
                 ) {
                     HybridTextInput(
-                        label = "Nama Saklar",
+                        label = "Nama Channel",
                         value = selectedChannel.name,
                         onValueChange = { v -> updateChannel(selectedIdx) { it.copy(name = v.uppercase()) } },
                         modifier = Modifier.weight(1f)
                     )
+                    HybridNumberStepper(
+                        label = "Pin Relay",
+                        value = selectedChannel.pin,
+                        min = 1,
+                        max = maxPins,
+                        unit = "",
+                        onValueChange = { newPin -> updateChannel(selectedIdx) { it.copy(pin = newPin) } },
+                        modifier = Modifier.weight(0.75f)
+                    )
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     HybridButton(
-                        label = if (selectedChannel.enabled) "Aktif: ON" else "Aktif: OFF",
+                        label = if (selectedChannel.enabled) "Status: AKTIF" else "Status: NONAKTIF",
                         isPrimary = selectedChannel.enabled,
                         onClick = { updateChannel(selectedIdx) { it.copy(enabled = !it.enabled) } }
                     )
@@ -2119,46 +2287,52 @@ fun SwitchHardwareSettingsTab(
                         isPrimary = isPinOn,
                         onClick = { actions.onToggleManualRelay(selectedChannel.pin, !isPinOn) }
                     )
+                    HybridButton(
+                        label = "Hapus Channel",
+                        isDanger = true,
+                        onClick = { deleteChannel(selectedChannel.id) }
+                    )
                 }
 
-                HybridSegmentedRow(
-                    options = listOf(
-                        "prayer" to "Berdasarkan Waktu Sholat",
-                        "state" to "Berdasarkan Status Aplikasi"
-                    ),
-                    selectedId = selectedChannel.triggerMode,
-                    onSelect = { mode -> updateChannel(selectedIdx) { it.copy(triggerMode = mode) } }
-                )
+                if (selectedChannel.enabled) {
+                    HybridSegmentedRow(
+                        options = listOf(
+                            "prayer" to "Jadwal Waktu Sholat",
+                            "state" to "Status Layar TV"
+                        ),
+                        selectedId = selectedChannel.triggerMode,
+                        onSelect = { mode -> updateChannel(selectedIdx) { it.copy(triggerMode = mode) } }
+                    )
 
-                if (selectedChannel.triggerMode == "prayer") {
+                    if (selectedChannel.triggerMode == "prayer") {
                     Text(
-                        text = "Kosongkan kolom jika tidak dipakai (contoh: Maghrib ON 30, OFF kosong; Isya ON kosong, OFF 60).",
+                        text = "Isi menit sebelum (ON) / sesudah (OFF) waktu sholat. Kosongkan jika tidak dipakai.",
                         color = palette.textSecondary,
-                        fontSize = 13.sp
+                        fontSize = 12.sp
                     )
                     prayerLabels.forEach { (prayerId, label) ->
                         val curSched = selectedChannel.schedules[prayerId] ?: id.algaffar.jwstv.domain.model.PrayerSwitchSchedule()
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(palette.bgPrimary.copy(alpha = 0.78f))
-                                .border(1.dp, palette.border, RoundedCornerShape(14.dp))
-                                .padding(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+                                .padding(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = label.uppercase(),
                                 color = palette.accentSecondary,
-                                fontSize = 15.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 modifier = Modifier.weight(0.35f)
                             )
                             HybridTextInput(
-                                label = "Menyala Sebelum (Menit)",
+                                label = "ON Sblm (mnt)",
                                 value = curSched.onOffset?.toString().orEmpty(),
-                                placeholder = "Kosong = tidak dipakai",
+                                placeholder = "-",
                                 onValueChange = { raw ->
                                     val digits = raw.filter { it.isDigit() }
                                     val parsed = digits.toIntOrNull()
@@ -2171,9 +2345,9 @@ fun SwitchHardwareSettingsTab(
                                 modifier = Modifier.weight(1f)
                             )
                             HybridTextInput(
-                                label = "Mati Sesudah (Menit)",
+                                label = "OFF Ssdh (mnt)",
                                 value = curSched.offOffset?.toString().orEmpty(),
-                                placeholder = "Kosong = tidak dipakai",
+                                placeholder = "-",
                                 onValueChange = { raw ->
                                     val digits = raw.filter { it.isDigit() }
                                     val parsed = digits.toIntOrNull()
@@ -2188,21 +2362,16 @@ fun SwitchHardwareSettingsTab(
                         }
                     }
                 } else {
-                    Text(
-                        text = "Saklar Otomatis ON/OFF berdasarkan transisi status layar TV (misal Audio Luar / Dalam).",
-                        color = palette.textSecondary,
-                        fontSize = 13.sp
-                    )
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(palette.bgPrimary.copy(alpha = 0.78f))
-                            .border(1.dp, palette.border, RoundedCornerShape(14.dp))
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("KONDISI MENYALA (ON)", color = Color(0xFF34D399), fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("MENYALA (ON) SAAT", color = Color(0xFF34D399), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             statePresets.forEach { (stId, stLabel) ->
                                 HybridButton(
@@ -2213,7 +2382,7 @@ fun SwitchHardwareSettingsTab(
                             }
                         }
                         HybridNumberStepper(
-                            label = "Offset Waktu ON (Menit)",
+                            label = "Delay ON",
                             value = selectedChannel.onStateOffset,
                             min = -30,
                             max = 60,
@@ -2225,13 +2394,13 @@ fun SwitchHardwareSettingsTab(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(palette.bgPrimary.copy(alpha = 0.78f))
-                            .border(1.dp, palette.border, RoundedCornerShape(14.dp))
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("KONDISI MATI (OFF)", color = Color(0xFFF87171), fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("MATI (OFF) SAAT", color = Color(0xFFF87171), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             statePresets.forEach { (stId, stLabel) ->
                                 HybridButton(
@@ -2242,7 +2411,7 @@ fun SwitchHardwareSettingsTab(
                             }
                         }
                         HybridNumberStepper(
-                            label = "Offset Waktu OFF (Menit)",
+                            label = "Delay OFF",
                             value = selectedChannel.offStateOffset,
                             min = -30,
                             max = 60,
@@ -2252,6 +2421,8 @@ fun SwitchHardwareSettingsTab(
                     }
                 }
             }
+        }
+        }
         }
     }
 }
@@ -2280,34 +2451,36 @@ fun JumatAndRamadhanSettingsTab(
                 checked = jumat.enabled,
                 onCheckedChange = { v -> actions.onUpdateSettings { it.copy(jumat = it.jumat.copy(enabled = v)) } }
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                HybridNumberStepper(
-                    label = "Waktu Jum'at",
-                    value = jumat.waktuJumatDuration,
-                    min = 5,
-                    max = 45,
-                    unit = "mnt",
-                    onValueChange = { v -> actions.onUpdateSettings { it.copy(jumat = it.jumat.copy(waktuJumatDuration = v)) } },
-                    modifier = Modifier.weight(1f)
-                )
-                HybridNumberStepper(
-                    label = "Khutbah Jum'at",
-                    value = jumat.khutbahDuration,
-                    min = 10,
-                    max = 60,
-                    unit = "mnt",
-                    onValueChange = { v -> actions.onUpdateSettings { it.copy(jumat = it.jumat.copy(khutbahDuration = v)) } },
-                    modifier = Modifier.weight(1f)
+            if (jumat.enabled) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    HybridNumberStepper(
+                        label = "Waktu Jum'at",
+                        value = jumat.waktuJumatDuration,
+                        min = 5,
+                        max = 45,
+                        unit = "mnt",
+                        onValueChange = { v -> actions.onUpdateSettings { it.copy(jumat = it.jumat.copy(waktuJumatDuration = v)) } },
+                        modifier = Modifier.weight(1f)
+                    )
+                    HybridNumberStepper(
+                        label = "Khutbah Jum'at",
+                        value = jumat.khutbahDuration,
+                        min = 10,
+                        max = 60,
+                        unit = "mnt",
+                        onValueChange = { v -> actions.onUpdateSettings { it.copy(jumat = it.jumat.copy(khutbahDuration = v)) } },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                HybridNavigationRow(
+                    label = "Petugas Khotib/Imam & Buku Kas Jum'at",
+                    description = "Kelola jadwal petugas Jum'at, saldo kas pekan lalu, dan jurnal transaksi masuk/keluar",
+                    valueSummary = "Buka Editor Jum'at",
+                    icon = Icons.Default.CalendarMonth,
+                    accentBadgeColor = Color(0xFFFBBF24),
+                    onClick = { activeDrawer = "jumat" }
                 )
             }
-            HybridNavigationRow(
-                label = "Petugas Khotib/Imam & Buku Kas Jum'at",
-                description = "Kelola jadwal petugas Jum'at, saldo kas pekan lalu, dan jurnal transaksi masuk/keluar",
-                valueSummary = "Buka Editor Jum'at",
-                icon = Icons.Default.CalendarMonth,
-                accentBadgeColor = Color(0xFFFBBF24),
-                onClick = { activeDrawer = "jumat" }
-            )
         }
 
         HybridSectionCard(
@@ -2320,19 +2493,21 @@ fun JumatAndRamadhanSettingsTab(
                 checked = ram.isRamadhan,
                 onCheckedChange = { v -> actions.onUpdateSettings { it.copy(ramadhan = it.ramadhan.copy(isRamadhan = v)) } }
             )
-            HybridToggleRow(
-                label = "Aktifkan Sirine Ramadhan (Sahur / Imsak / Maghrib)",
-                checked = ram.sirine.enabled,
-                onCheckedChange = { v -> actions.onUpdateSettings { it.copy(ramadhan = it.ramadhan.copy(sirine = it.ramadhan.sirine.copy(enabled = v))) } }
-            )
-            HybridNavigationRow(
-                label = "Petugas, Kas, Ta'jil Excel & Sirine Ramadhan",
-                description = "Import/export Excel Ta'jil 30 hari, petugas tarawih/witir, keuangan & jadwal sirine",
-                valueSummary = "Malam ke-${ram.currentNight}",
-                icon = Icons.Default.NightsStay,
-                accentBadgeColor = Color(0xFFFBBF24),
-                onClick = { activeDrawer = "ramadhan" }
-            )
+            if (ram.isRamadhan) {
+                HybridToggleRow(
+                    label = "Aktifkan Sirine Ramadhan (Sahur / Imsak / Maghrib)",
+                    checked = ram.sirine.enabled,
+                    onCheckedChange = { v -> actions.onUpdateSettings { it.copy(ramadhan = it.ramadhan.copy(sirine = it.ramadhan.sirine.copy(enabled = v))) } }
+                )
+                HybridNavigationRow(
+                    label = "Petugas, Kas, Ta'jil Excel & Sirine Ramadhan",
+                    description = "Import/export Excel Ta'jil 30 hari, petugas tarawih/witir, keuangan & jadwal sirine",
+                    valueSummary = "Malam ke-${ram.currentNight}",
+                    icon = Icons.Default.NightsStay,
+                    accentBadgeColor = Color(0xFFFBBF24),
+                    onClick = { activeDrawer = "ramadhan" }
+                )
+            }
         }
     }
 
@@ -2382,38 +2557,60 @@ fun HariRayaAndQurbanSettingsTab(
                 checked = fitri.enabled,
                 onCheckedChange = { v -> actions.onUpdateSettings { it.copy(idulFitri = it.idulFitri.copy(enabled = v)) } }
             )
-            HybridNavigationRow(
-                label = "Petugas, Durasi & Slot Jam Idul Fitri",
-                description = "Khotib: ${fitri.petugas.khotib.ifBlank { "-" }}  •  ${fitri.timeSlots.size} Slot Jam",
-                valueSummary = "Kelola Idul Fitri",
-                icon = Icons.Default.Event,
-                accentBadgeColor = Color(0xFFFBBF24),
-                onClick = { activeDrawer = "fitri" }
-            )
+            if (fitri.enabled) {
+                HybridNavigationRow(
+                    label = "Petugas, Durasi & Slot Jam Idul Fitri",
+                    description = "Khotib: ${fitri.petugas.khotib.ifBlank { "-" }}  •  ${fitri.timeSlots.size} Slot Jam",
+                    valueSummary = "Kelola Idul Fitri",
+                    icon = Icons.Default.Event,
+                    accentBadgeColor = Color(0xFFFBBF24),
+                    onClick = { activeDrawer = "fitri" }
+                )
+            }
         }
 
         HybridSectionCard(
-            title = "Mode Hari Raya Idul Adha & Peserta Qurban",
-            subtitle = "Kelola petugas Idul Adha & kelompok peserta Qurban (maksimal 7 anggota per kelompok)"
+            title = "Mode Hari Raya Idul Adha",
+            subtitle = "Info Qurban, kelompok peserta Qurban, slot jam tayang & petugas sholat Ied"
         ) {
+            HybridToggleRow(
+                label = "Aktifkan Info Qurban",
+                checked = settings.infoQurban.enabled,
+                onCheckedChange = { v ->
+                    actions.onUpdateSettings { prev ->
+                        prev.copy(infoQurban = prev.infoQurban.copy(enabled = v))
+                    }
+                }
+            )
+            if (settings.infoQurban.enabled) {
+                HybridNavigationRow(
+                    label = "Kelompok Peserta Qurban",
+                    description = "Input & kelola daftar kelompok peserta hewan Qurban (Slide System Daftar Qurban / Mode Info Qurban)",
+                    valueSummary = "${adha.qurbanGroups.size} Kelompok",
+                    icon = Icons.Default.Groups,
+                    accentBadgeColor = Color(0xFFFBBF24),
+                    onClick = { activeDrawer = "qurban" }
+                )
+            }
             HybridToggleRow(
                 label = "Aktifkan Mode Hari Raya Idul Adha",
                 checked = adha.enabled,
-                onCheckedChange = { v -> actions.onUpdateSettings { it.copy(idulAdha = it.idulAdha.copy(enabled = v)) } }
+                onCheckedChange = { v ->
+                    actions.onUpdateSettings { prev ->
+                        prev.copy(idulAdha = prev.idulAdha.copy(enabled = v))
+                    }
+                }
             )
-            HybridToggleRow(
-                label = "Aktifkan Mode Sosialisasi Info Qurban",
-                checked = settings.infoQurban.enabled,
-                onCheckedChange = { v -> actions.onUpdateSettings { it.copy(infoQurban = it.infoQurban.copy(enabled = v)) } }
-            )
-            HybridNavigationRow(
-                label = "Petugas Idul Adha & Kelompok Qurban",
-                description = "CRUD kelompok peserta qurban (Sapi/Kambing), maksimal ${QurbanGroup.MAX_MEMBERS} anggota per kelompok",
-                valueSummary = "${adha.qurbanGroups.size} Kelompok",
-                icon = Icons.Default.Event,
-                accentBadgeColor = Color(0xFFFBBF24),
-                onClick = { activeDrawer = "adha" }
-            )
+            if (adha.enabled) {
+                HybridNavigationRow(
+                    label = "Petugas & Slot Jam Idul Adha",
+                    description = "Khotib: ${adha.petugas.khotib.ifBlank { "-" }}  •  ${adha.timeSlots.size} Slot Jam",
+                    valueSummary = "Kelola Idul Adha",
+                    icon = Icons.Default.Event,
+                    accentBadgeColor = Color(0xFFFBBF24),
+                    onClick = { activeDrawer = "adha" }
+                )
+            }
         }
     }
 
@@ -2430,12 +2627,22 @@ fun HariRayaAndQurbanSettingsTab(
         }
         "adha" -> {
             HybridSideDrawer(
-                title = "Idul Adha & Kelompok Qurban",
-                subtitle = "Petugas Idul Adha & CRUD Kelompok Peserta Qurban (${adha.qurbanGroups.size} Kelompok)",
+                title = "Pengaturan Idul Adha",
+                subtitle = "Petugas & Slot Jam Tayang Hari Raya Idul Adha",
                 accentColor = Color(0xFFFBBF24),
                 onDismiss = { activeDrawer = null }
             ) {
-                IdulAdhaQurbanSettingsTab(settings, actions)
+                IdulAdhaSettingsTab(settings, actions)
+            }
+        }
+        "qurban" -> {
+            HybridSideDrawer(
+                title = "Kelompok Peserta Qurban",
+                subtitle = "CRUD Kelompok & Anggota (Mudhohi) Qurban (${adha.qurbanGroups.size} Kelompok)",
+                accentColor = Color(0xFFFBBF24),
+                onDismiss = { activeDrawer = null }
+            ) {
+                QurbanGroupsSettingsTab(settings, actions)
             }
         }
     }
@@ -2450,46 +2657,11 @@ fun LiveAndScreensaverSettingsTab(
     actions: SettingsActions,
     activeRole: UserRole
 ) {
-    var activeDrawer by remember { mutableStateOf<String?>(null) } // "live" | "screensaver"
+    var activeDrawer by remember { mutableStateOf<String?>(null) } // "screensaver"
     val ss = settings.screensaver
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        HybridSectionCard(
-            title = "Siaran Live Makkah / Madinah / Kustom & CCTV",
-            subtitle = if (actions.isLiveActiveNow) "STATUS: SIARAN LANGSUNG SEDANG TAYANG" else "Putar siaran langsung seketika atau atur preset HLS & kamera CCTV RTSP"
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HybridButton(
-                    label = "Putar Makkah Live",
-                    icon = Icons.Default.PlayArrow,
-                    isPrimary = true,
-                    onClick = { actions.onStartDirectLive("makkah", "", 60) },
-                    modifier = Modifier.weight(1f)
-                )
-                HybridButton(
-                    label = "Putar Madinah Live",
-                    icon = Icons.Default.PlayArrow,
-                    onClick = { actions.onStartDirectLive("madinah", "", 60) },
-                    modifier = Modifier.weight(1f)
-                )
-                if (actions.isLiveActiveNow) {
-                    HybridButton(
-                        label = "Hentikan Live",
-                        icon = Icons.Default.Stop,
-                        isDanger = true,
-                        onClick = actions.onStopDirectLive
-                    )
-                }
-            }
-            HybridNavigationRow(
-                label = "Pengaturan Lengkap Live YouTube, HLS & CCTV",
-                description = "Ubah ID YouTube, URL HLS .m3u8 prioritas native, dan daftar kamera CCTV ONVIF/RTSP",
-                valueSummary = "Sumber: ${settings.live.source.uppercase()}",
-                icon = Icons.Default.LiveTv,
-                accentBadgeColor = Color(0xFFFBBF24),
-                onClick = { activeDrawer = "live" }
-            )
-        }
+        LiveAndCctvSettingsTab(settings, actions)
 
         if (activeRole != UserRole.USER) {
             HybridSectionCard(
@@ -2498,42 +2670,38 @@ fun LiveAndScreensaverSettingsTab(
             ) {
                 HybridToggleRow(
                     label = "Aktifkan Mode Malam (Screensaver Otomatis)",
-                    description = "${ss.schedules.size} jadwal aktif",
+                    description = if (ss.enabled) "${ss.schedules.size} jadwal aktif" else "Nonaktif",
                     checked = ss.enabled,
                     onCheckedChange = { v -> actions.onUpdateSettings { it.copy(screensaver = it.screensaver.copy(enabled = v)) } }
                 )
-                HybridNavigationRow(
-                    label = "Kelola Jadwal Screensaver & Simulasi State",
-                    description = "Atur jam mulai/selesai mode malam, pesan screensaver & akses simulator 30-State",
-                    valueSummary = "${ss.schedules.size} Jadwal",
-                    icon = Icons.Default.AutoAwesome,
-                    accentBadgeColor = Color(0xFFFBBF24),
-                    onClick = { activeDrawer = "screensaver" }
-                )
+                if (ss.enabled) {
+                    HybridNavigationRow(
+                        label = "Kelola Jadwal Screensaver & Simulasi State",
+                        description = "Atur jam mulai/selesai mode malam, pesan screensaver & akses simulator 30-State",
+                        valueSummary = "${ss.schedules.size} Jadwal",
+                        icon = Icons.Default.AutoAwesome,
+                        accentBadgeColor = Color(0xFFFBBF24),
+                        onClick = { activeDrawer = "screensaver" }
+                    )
+                } else {
+                    HybridButton(
+                        label = "Buka Panel Simulasi 31-State",
+                        icon = Icons.Default.PlayArrow,
+                        onClick = actions.onOpenDebugSimulator
+                    )
+                }
             }
         }
     }
 
-    when (activeDrawer) {
-        "live" -> {
-            HybridSideDrawer(
-                title = "Pengaturan Siaran Live & CCTV",
-                subtitle = "YouTube Live, HLS Native (.m3u8) & kamera CCTV RTSP/ONVIF",
-                accentColor = Color(0xFFFBBF24),
-                onDismiss = { activeDrawer = null }
-            ) {
-                LiveAndCctvSettingsTab(settings, actions)
-            }
-        }
-        "screensaver" -> {
-            HybridSideDrawer(
-                title = "Screensaver & Simulasi State",
-                subtitle = "Jadwal mode malam anti burn-in & panel pengujian",
-                accentColor = Color(0xFFFBBF24),
-                onDismiss = { activeDrawer = null }
-            ) {
-                ScreensaverStateSettingsTab(settings, actions)
-            }
+    if (activeDrawer == "screensaver") {
+        HybridSideDrawer(
+            title = "Screensaver & Simulasi State",
+            subtitle = "Jadwal mode malam anti burn-in & panel pengujian",
+            accentColor = Color(0xFFFBBF24),
+            onDismiss = { activeDrawer = null }
+        ) {
+            ScreensaverStateSettingsTab(settings, actions)
         }
     }
 }
