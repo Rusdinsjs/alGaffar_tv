@@ -70,6 +70,7 @@ import id.algaffar.jwstv.domain.model.PrayerId
 import id.algaffar.jwstv.domain.model.QurbanGroup
 import id.algaffar.jwstv.domain.model.RamadhanJadwalItem
 import id.algaffar.jwstv.domain.model.RamadhanSettings
+import id.algaffar.jwstv.domain.model.SlideshowDisplayArea
 import id.algaffar.jwstv.domain.model.SlideshowGroup
 import id.algaffar.jwstv.domain.model.SlideshowTargetState
 import id.algaffar.jwstv.ui.JwsRuntimeSnapshot
@@ -77,7 +78,10 @@ import id.algaffar.jwstv.ui.components.clock.ArtisticClock
 import id.algaffar.jwstv.ui.components.clock.BigAnalogClock
 import id.algaffar.jwstv.ui.components.clock.ClockVariant
 import id.algaffar.jwstv.ui.screens.standby.FinanceMetricBox
+import id.algaffar.jwstv.ui.screens.standby.FullscreenGroupHudOverlay
 import id.algaffar.jwstv.ui.screens.standby.GroupedSlideshowPlayer
+import id.algaffar.jwstv.ui.screens.standby.computeFullscreenHiddenCorners
+import id.algaffar.jwstv.ui.screens.standby.computeFullscreenSafeAreaInsets
 import id.algaffar.jwstv.ui.screens.standby.HeaderBar
 import id.algaffar.jwstv.ui.screens.standby.HeaderClockCard
 import id.algaffar.jwstv.ui.screens.standby.JumatKeuanganSlideView
@@ -170,13 +174,14 @@ fun WaktuJumatFullscreen(
 
             HeaderClockCard(
                 now = snapshot.now,
-                clockStyle = snapshot.settings.brand.clockStyle
+                clockStyle = snapshot.settings.brand.clockStyle,
+                modifier = Modifier.size(width = 480.dp, height = 180.dp)
             )
         }
 
         // Main Rotating Slide Area
         val jumatGroups = remember(snapshot.settings) {
-            snapshot.settings.resolveGroupsForState(SlideshowTargetState.JUMAT)
+            snapshot.settings.resolveGroupsForState(SlideshowTargetState.WAKTU_JUMAT, SlideshowDisplayArea.FULLSCREEN)
         }
         Box(
             modifier = Modifier
@@ -365,13 +370,14 @@ fun TarawihFullscreen(
 
             HeaderClockCard(
                 now = snapshot.now,
-                clockStyle = snapshot.settings.brand.clockStyle
+                clockStyle = snapshot.settings.brand.clockStyle,
+                modifier = Modifier.size(width = 480.dp, height = 180.dp)
             )
         }
 
         // Main Rotating Slide Area
         val ramadhanGroups = remember(snapshot.settings) {
-            snapshot.settings.resolveGroupsForState(SlideshowTargetState.RAMADHAN)
+            snapshot.settings.resolveGroupsForState(SlideshowTargetState.TARAWIH, SlideshowDisplayArea.FULLSCREEN)
         }
         Box(
             modifier = Modifier
@@ -1071,18 +1077,19 @@ fun HolidayAndQurbanFullscreen(
 
             HeaderClockCard(
                 now = snapshot.now,
-                clockStyle = settings.brand.clockStyle
+                clockStyle = settings.brand.clockStyle,
+                modifier = Modifier.size(width = 480.dp, height = 180.dp)
             )
         }
 
         // Main Rotating Slide Area
         val holidayTargetState = when {
-            isInfoQurbanOnly -> null
+            isInfoQurbanOnly -> SlideshowTargetState.INFO_QURBAN
             isIdulFitri -> SlideshowTargetState.IDUL_FITRI
             else -> SlideshowTargetState.IDUL_ADHA
         }
         val holidayGroups = remember(settings, holidayTargetState) {
-            holidayTargetState?.let { settings.resolveGroupsForState(it) }.orEmpty()
+            settings.resolveGroupsForState(holidayTargetState, SlideshowDisplayArea.FULLSCREEN)
         }
         Box(
             modifier = Modifier
@@ -1581,42 +1588,49 @@ fun StandbySlideshowFullscreen(
     modifier: Modifier = Modifier
 ) {
     val fullscreenGroups = remember(snapshot.settings) {
-        snapshot.settings.resolveGroupsForState(SlideshowTargetState.FULLSCREEN)
+        snapshot.settings.resolveGroupsForState(
+            SlideshowTargetState.STANDBY_SLIDESHOW,
+            SlideshowDisplayArea.FULLSCREEN
+        )
+    }
+    var activeGroup by remember(fullscreenGroups) {
+        mutableStateOf(fullscreenGroups.firstOrNull())
     }
     val standbyCfg = snapshot.settings.standbySlideshow
-    val thresholdSec = standbyCfg.nextPrayerThresholdMinutes.coerceIn(5, 120) * 60L
-    val showNextPrayerCard = standbyCfg.showNextPrayerCard &&
-        snapshot.schedule.secondsToNextPrayer in 1L..thresholdSec
+    val forceNearAdzanNextPrayer = standbyCfg.showNextPrayerCard &&
+        snapshot.schedule.secondsToNextPrayer in 1L..(standbyCfg.nextPrayerThresholdMinutes.coerceIn(5, 120) * 60L)
+    val hiddenCorners = remember(activeGroup, forceNearAdzanNextPrayer) {
+        computeFullscreenHiddenCorners(
+            group = activeGroup,
+            forceShowNextPrayer = forceNearAdzanNextPrayer
+        )
+    }
+    val safeInsets = remember(activeGroup, forceNearAdzanNextPrayer) {
+        computeFullscreenSafeAreaInsets(
+            group = activeGroup,
+            forceShowNextPrayer = forceNearAdzanNextPrayer
+        )
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
-        if (fullscreenGroups.isNotEmpty()) {
-            GroupedSlideshowPlayer(
-                groups = fullscreenGroups,
-                snapshot = snapshot,
-                assetsRootDir = assetsRootDir,
-                isExpanded = true,
-                wrapSystemSlideWithHeader = true,
-                hideOverlayAndQr = showNextPrayerCard,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            WelcomeMasjidSlideView(
-                slide = null,
-                brand = snapshot.settings.brand,
-                isSmall = false,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
+        GroupedSlideshowPlayer(
+            groups = fullscreenGroups,
+            snapshot = snapshot,
+            assetsRootDir = assetsRootDir,
+            isExpanded = true,
+            wrapSystemSlideWithHeader = true,
+            hiddenCorners = hiddenCorners,
+            safeAreaInsets = safeInsets,
+            onActiveGroupChanged = { activeGroup = it },
+            modifier = Modifier.fillMaxSize()
+        )
 
-        // Floating Next Prayer Card when nearing Adzan (Overlay & QR Card are hidden to give it space)
-        if (showNextPrayerCard) {
-            NextPrayerCountdownCard(
-                schedule = snapshot.schedule,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(24.dp)
-            )
-        }
+        FullscreenGroupHudOverlay(
+            group = activeGroup,
+            snapshot = snapshot,
+            assetsRootDir = assetsRootDir,
+            forceShowNextPrayer = forceNearAdzanNextPrayer
+        )
     }
 }
 

@@ -57,8 +57,14 @@ class JwsForegroundService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
-        } catch (_: Exception) {
-            // Graceful fallback if started while background restrictions apply
+        } catch (e: Exception) {
+            // Stop cleanly if background start restrictions prevent promoting to foreground
+            id.algaffar.jwstv.data.logging.AppLogger.error(
+                "JwsForegroundService",
+                "startForeground failed, stopping service cleanly: ${e.message}"
+            )
+            stopSelf()
+            return
         }
         (application as? JwsApplication)?.container?.runtimeEngine?.ensureStarted()
         startWifiKeepaliveWatchdog()
@@ -188,7 +194,10 @@ class JwsForegroundService : Service() {
             val process = ProcessBuilder(suBinary, "0", "sh", "-c", script)
                 .redirectErrorStream(true)
                 .start()
-            process.waitFor(5, TimeUnit.SECONDS)
+            val finished = process.waitFor(5, TimeUnit.SECONDS)
+            if (!finished) {
+                process.destroyForcibly()
+            }
         }
     }
 

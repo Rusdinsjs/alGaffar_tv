@@ -16,12 +16,17 @@ import id.algaffar.jwstv.domain.model.SlideTextStyle
 import id.algaffar.jwstv.domain.model.SlideshowGroup
 import id.algaffar.jwstv.domain.model.SlideshowTargetState
 import id.algaffar.jwstv.domain.model.StandbySlideshowSettings
+import id.algaffar.jwstv.runtime.StatusBannerEvent
+import id.algaffar.jwstv.runtime.StatusBannerKind
+import id.algaffar.jwstv.runtime.inferStatusBannerKind
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -213,12 +218,12 @@ class SettingsEnhancementsTest {
             slideGroups = listOf(group),
             standbySlideshow = StandbySlideshowSettings(enabled = true, durationMain = 60, repeatCount = 1)
         )
-        assertEquals(1, settings.resolveGroupsForState(SlideshowTargetState.MAIN).size)
-        assertEquals(1, settings.resolveGroupsForState(SlideshowTargetState.FULLSCREEN).size)
-        assertEquals(1, settings.resolveGroupsForState(SlideshowTargetState.JUMAT).size)
-        assertEquals(0, settings.resolveGroupsForState(SlideshowTargetState.RAMADHAN).size)
-        assertEquals(1, settings.resolveGroupsForState(SlideshowTargetState.IDUL_FITRI).size)
-        assertEquals(0, settings.resolveGroupsForState(SlideshowTargetState.IDUL_ADHA).size)
+        assertEquals(1, settings.resolveConfiguredGroupsForState(SlideshowTargetState.STANDBY).size)
+        assertEquals(1, settings.resolveConfiguredGroupsForState(SlideshowTargetState.STANDBY_SLIDESHOW).size)
+        assertEquals(1, settings.resolveConfiguredGroupsForState(SlideshowTargetState.WAKTU_JUMAT).size)
+        assertEquals(0, settings.resolveConfiguredGroupsForState(SlideshowTargetState.TARAWIH).size)
+        assertEquals(1, settings.resolveConfiguredGroupsForState(SlideshowTargetState.IDUL_FITRI).size)
+        assertEquals(0, settings.resolveConfiguredGroupsForState(SlideshowTargetState.IDUL_ADHA).size)
 
         val refs = MediaStorageManager.collectReferencedMediaPaths(settings)
         assertTrue("images/slides/poster1.jpg" in refs)
@@ -322,40 +327,42 @@ class SettingsEnhancementsTest {
     }
 
     @Test
-    fun `SettingsNavigationModel enforces 7 modular categories with max 4 sub-tabs each and RBAC filtering`() {
+    fun `SettingsNavigationModel enforces 7 modular categories with 5 perangkat sub-tabs and RBAC filtering`() {
         val tree = SettingsNavigationModel.MENU_TREE
         assertEquals(7, tree.size)
         assertEquals(listOf("masjid", "sholat", "audio", "tampilan", "acara", "perangkat", "sistem"), tree.map { it.id })
 
         val allTabIds = tree.flatMap { cat ->
-            assertTrue("Category ${cat.id} should have 2..4 modular tabs", cat.tabs.size in 2..4)
+            val maxTabs = if (cat.id == "perangkat") 5 else 4
+            assertTrue("Category ${cat.id} should have 2..$maxTabs modular tabs", cat.tabs.size in 2..maxTabs)
             cat.tabs.map { it.id }
         }
-        assertEquals(21, allTabIds.size)
+        assertEquals(22, allTabIds.size)
         assertEquals("Sub-tab IDs must be globally unique", allTabIds.size, allTabIds.toSet().size)
 
         val perangkatTabs = tree.first { it.id == "perangkat" }.tabs.map { it.id }
-        assertTrue("liveMakkah" in perangkatTabs)
-        assertTrue("liveMadinah" in perangkatTabs)
-        assertTrue("liveScreensaver" in perangkatTabs)
-        assertTrue("switches" in perangkatTabs)
+        assertEquals(
+            listOf("liveMakkah", "liveMadinah", "liveCustom", "screensaver", "switches"),
+            perangkatTabs
+        )
 
-        // Superadmin sees all 7 categories and all 21 sub-tabs
+        // Superadmin sees all 7 categories and all 22 sub-tabs
         val superCats = SettingsNavigationModel.filterForRole(UserRole.SUPERADMIN)
         assertEquals(7, superCats.size)
-        assertEquals(21, superCats.sumOf { it.tabs.size })
+        assertEquals(22, superCats.sumOf { it.tabs.size })
 
-        // Admin sees all 7 categories and all 21 sub-tabs (admin user management inside accessInput is gated by role)
+        // Admin sees all 7 categories and all 22 sub-tabs (admin user management inside accessInput is gated by role)
         val adminCats = SettingsNavigationModel.filterForRole(UserRole.ADMIN)
         assertEquals(7, adminCats.size)
 
-        // Operator (USER) must not see restricted prayer/audio/hardware/system tabs
+        // Operator (USER) must not see restricted prayer/audio/hardware/system/screensaver tabs
         val userCats = SettingsNavigationModel.filterForRole(UserRole.USER)
         val userTabIds = userCats.flatMap { it.tabs.map { t -> t.id } }.toSet()
         assertFalse("prayerLocation" in userTabIds)
         assertFalse("prayerStages" in userTabIds)
         assertFalse("audio" in userTabIds)
         assertFalse("customAudio" in userTabIds)
+        assertFalse("screensaver" in userTabIds)
         assertFalse("switches" in userTabIds)
         assertFalse("network" in userTabIds)
         assertFalse("backupUpdate" in userTabIds)
@@ -363,6 +370,9 @@ class SettingsEnhancementsTest {
         assertTrue("brand" in userTabIds)
         assertTrue("visualStyle" in userTabIds)
         assertTrue("jumatRamadhan" in userTabIds)
+        assertTrue("liveMakkah" in userTabIds)
+        assertTrue("liveMadinah" in userTabIds)
+        assertTrue("liveCustom" in userTabIds)
         assertTrue("accessInput" in userTabIds)
         assertTrue("No empty categories after RBAC filter", userCats.all { it.tabs.isNotEmpty() })
 
@@ -384,6 +394,51 @@ class SettingsEnhancementsTest {
         assertEquals(2, SettingsNavigationModel.computeSteppedOptionIndex(0, -1, optionCount = 3))
         assertEquals(0, SettingsNavigationModel.computeSteppedOptionIndex(2, +1, optionCount = 3))
         assertEquals(0, SettingsNavigationModel.computeSteppedOptionIndex(0, +1, optionCount = 0))
+    }
+
+    @Test
+    fun `SettingsNavigationModel stepper requires OK before D-Pad Left Right edits value`() {
+        // When NOT in edit mode, Left/Right/Up/Down are NOT consumed so focus moves freely across columns
+        val leftIdle = SettingsNavigationModel.resolveStepperKey(isEditing = false, intent = SettingsNavigationModel.StepperKeyIntent.LEFT)
+        assertEquals(false, leftIdle.nextEditing)
+        assertEquals(0, leftIdle.stepDelta)
+        assertEquals(false, leftIdle.consumed)
+
+        val rightIdle = SettingsNavigationModel.resolveStepperKey(isEditing = false, intent = SettingsNavigationModel.StepperKeyIntent.RIGHT)
+        assertEquals(false, rightIdle.nextEditing)
+        assertEquals(0, rightIdle.stepDelta)
+        assertEquals(false, rightIdle.consumed)
+
+        // Pressing OK/Enter enters edit mode and consumes the key
+        val enterEdit = SettingsNavigationModel.resolveStepperKey(isEditing = false, intent = SettingsNavigationModel.StepperKeyIntent.CONFIRM)
+        assertEquals(true, enterEdit.nextEditing)
+        assertEquals(0, enterEdit.stepDelta)
+        assertEquals(true, enterEdit.consumed)
+
+        // While in edit mode, Left/Right adjust the value and consume the key
+        val leftEdit = SettingsNavigationModel.resolveStepperKey(isEditing = true, intent = SettingsNavigationModel.StepperKeyIntent.LEFT)
+        assertEquals(true, leftEdit.nextEditing)
+        assertEquals(-1, leftEdit.stepDelta)
+        assertEquals(true, leftEdit.consumed)
+
+        val rightEdit = SettingsNavigationModel.resolveStepperKey(isEditing = true, intent = SettingsNavigationModel.StepperKeyIntent.RIGHT)
+        assertEquals(true, rightEdit.nextEditing)
+        assertEquals(+1, rightEdit.stepDelta)
+        assertEquals(true, rightEdit.consumed)
+
+        // Pressing OK or Back exits edit mode in place
+        val confirmExit = SettingsNavigationModel.resolveStepperKey(isEditing = true, intent = SettingsNavigationModel.StepperKeyIntent.CONFIRM)
+        assertEquals(false, confirmExit.nextEditing)
+        assertEquals(true, confirmExit.consumed)
+
+        val backExit = SettingsNavigationModel.resolveStepperKey(isEditing = true, intent = SettingsNavigationModel.StepperKeyIntent.BACK)
+        assertEquals(false, backExit.nextEditing)
+        assertEquals(true, backExit.consumed)
+
+        // Pressing Up/Down exits edit mode and passes focus navigation through
+        val upDownExit = SettingsNavigationModel.resolveStepperKey(isEditing = true, intent = SettingsNavigationModel.StepperKeyIntent.UP_OR_DOWN)
+        assertEquals(false, upDownExit.nextEditing)
+        assertEquals(false, upDownExit.consumed)
     }
 
     @Test
@@ -416,5 +471,66 @@ class SettingsEnhancementsTest {
             assertFalse("ADMIN must not be allowed '$action'", KtorRemoteServer.isActionAllowedForRole(action, UserRole.ADMIN))
             assertFalse("USER must not be allowed '$action'", KtorRemoteServer.isActionAllowedForRole(action, UserRole.USER))
         }
+    }
+
+    @Test
+    fun `inferStatusBannerKind classifies success, error, warning, and info messages accurately`() {
+        // SUCCESS
+        assertEquals(StatusBannerKind.SUCCESS, inferStatusBannerKind("✅ Perubahan data berhasil disimpan."))
+        assertEquals(StatusBannerKind.SUCCESS, inferStatusBannerKind("🗑️ Item berhasil dihapus."))
+        assertEquals(StatusBannerKind.SUCCESS, inferStatusBannerKind("Slide ditambahkan ke daftar."))
+        assertEquals(StatusBannerKind.SUCCESS, inferStatusBannerKind("Audio slot diperbarui."))
+
+        // ERROR
+        assertEquals(StatusBannerKind.ERROR, inferStatusBannerKind("❌ Gagal mengunggah file audio."))
+        assertEquals(StatusBannerKind.ERROR, inferStatusBannerKind("Gagal membaca file backup ZIP."))
+        assertEquals(StatusBannerKind.ERROR, inferStatusBannerKind("Nama grup wajib diisi terlebih dahulu."))
+        assertEquals(StatusBannerKind.ERROR, inferStatusBannerKind("Format URL RTSP tidak valid."))
+
+        // WARNING
+        assertEquals(StatusBannerKind.WARNING, inferStatusBannerKind("⚠️ Sesi akan berakhir dalam 1 menit."))
+        assertEquals(StatusBannerKind.WARNING, inferStatusBannerKind("Aksi ini membutuhkan status Device Owner."))
+
+        // INFO
+        assertEquals(StatusBannerKind.INFO, inferStatusBannerKind(""))
+        assertEquals(StatusBannerKind.INFO, inferStatusBannerKind("⏳ Mengunduh jadwal imsakiyah..."))
+        assertEquals(StatusBannerKind.INFO, inferStatusBannerKind("Dibatalkan."))
+        assertEquals(StatusBannerKind.INFO, inferStatusBannerKind("Memeriksa koneksi ke relay..."))
+
+        // Event defaults & sequence inequality
+        val emptyEvent = StatusBannerEvent()
+        assertEquals(0L, emptyEvent.seq)
+        assertEquals("", emptyEvent.message)
+        assertEquals(StatusBannerKind.INFO, emptyEvent.kind)
+    }
+
+    @Test
+    fun `ConfirmDialogController transitions cleanly between idle, requested, and dismissed states`() {
+        val controller = ConfirmDialogController()
+        assertNull(controller.activeRequest)
+
+        var confirmed = false
+        val req = ConfirmRequest(
+            title = "Hapus Slide?",
+            message = "Yakin ingin menghapus slide ini?",
+            confirmLabel = "Ya, Hapus",
+            cancelLabel = "Batal",
+            isDanger = true,
+            successMessage = "🗑️ Slide berhasil dihapus.",
+            onConfirm = { confirmed = true }
+        )
+
+        controller.request(req)
+        val active = controller.activeRequest
+        assertNotNull(active)
+        assertEquals("Hapus Slide?", active?.title)
+        assertEquals("Ya, Hapus", active?.confirmLabel)
+        assertFalse(confirmed)
+
+        active?.onConfirm?.invoke()
+        assertTrue(confirmed)
+
+        controller.dismiss()
+        assertNull(controller.activeRequest)
     }
 }

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewQuilt
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
@@ -260,14 +261,15 @@ fun HeaderClockCard(
 
 /**
  * Floating Quick Menu opened when the Mosque Logo in `HeaderBar` is clicked (D-Pad & Touch).
- * Contains the 5 quick actions: Tema, Layout, Jam, Simulasi, Pengaturan.
+ * Contains quick actions: Tema, Layout, Jam, Akses Cepat, Pengaturan, Tutup Menu.
  */
 @Composable
 fun LogoQuickMenuCard(
     onCycleTheme: () -> Unit,
     onCycleLayout: () -> Unit,
     onCycleClockStyle: () -> Unit,
-    onOpenDebugModal: () -> Unit,
+    onOpenQuickAccess: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onOpenDebugModal: () -> Unit = {},
     onOpenSettingsModal: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
@@ -329,6 +331,16 @@ fun LogoQuickMenuCard(
             label = "Jam",
             subtitle = "Ganti gaya jam digital",
             onClick = onCycleClockStyle
+        )
+        LogoQuickMenuItem(
+            icon = Icons.Default.GridView,
+            label = "Akses Cepat",
+            subtitle = "Shortcut cepat masjid (PIN)",
+            isHighlighted = true,
+            onClick = {
+                onDismiss()
+                onOpenQuickAccess()
+            }
         )
         LogoQuickMenuItem(
             icon = Icons.Default.Settings,

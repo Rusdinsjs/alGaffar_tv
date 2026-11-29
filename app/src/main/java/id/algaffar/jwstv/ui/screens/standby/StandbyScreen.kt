@@ -8,7 +8,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import id.algaffar.jwstv.domain.model.AppState
 import id.algaffar.jwstv.domain.model.LayoutPosition
+import id.algaffar.jwstv.domain.model.SlideshowTargetState
 import id.algaffar.jwstv.ui.JwsRuntimeSnapshot
 import java.io.File
 
@@ -29,6 +31,14 @@ fun StandbyScreen(
     modifier: Modifier = Modifier
 ) {
     val settings = snapshot.settings
+    val targetState = remember(snapshot.tickResult.state) {
+        when (snapshot.tickResult.state) {
+            AppState.IDUL_FITRI_STANDBY -> SlideshowTargetState.IDUL_FITRI_STANDBY
+            AppState.IDUL_ADHA_STANDBY -> SlideshowTargetState.IDUL_ADHA_STANDBY
+            else -> SlideshowTargetState.STANDBY
+        }
+    }
+
     val effectiveLayout = remember(
         settings.layoutSettings.position,
         settings.layoutSettings.autoRotateLayout,
@@ -100,6 +110,7 @@ fun StandbyScreen(
                         MainSlideContainer(
                             snapshot = snapshot,
                             assetsRootDir = assetsRootDir,
+                            targetState = targetState,
                             modifier = Modifier.size(width = 1440.dp, height = 675.dp)
                         )
 
@@ -142,6 +153,7 @@ fun StandbyScreen(
                             MainSlideContainer(
                                 snapshot = snapshot,
                                 assetsRootDir = assetsRootDir,
+                                targetState = targetState,
                                 modifier = Modifier.size(width = 1440.dp, height = 675.dp)
                             )
 
@@ -192,6 +204,7 @@ fun StandbyScreen(
                             MainSlideContainer(
                                 snapshot = snapshot,
                                 assetsRootDir = assetsRootDir,
+                                targetState = targetState,
                                 modifier = Modifier.size(width = 1440.dp, height = 675.dp)
                             )
 

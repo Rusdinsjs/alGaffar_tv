@@ -31,6 +31,8 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Collections
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
@@ -40,11 +42,14 @@ import androidx.compose.material.icons.filled.FormatItalic
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Monitor
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Icon
@@ -57,6 +62,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -69,9 +76,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.algaffar.jwstv.domain.model.AppStateSettings
 import id.algaffar.jwstv.domain.model.FloatingOverlayItem
+import id.algaffar.jwstv.domain.model.OverlayRenderArea
 import id.algaffar.jwstv.domain.model.SlideItem
 import id.algaffar.jwstv.domain.model.SlideTextStyle
 import id.algaffar.jwstv.domain.model.SlideshowGroup
+import id.algaffar.jwstv.domain.model.SlideshowOverlaySettings
+import id.algaffar.jwstv.domain.model.SlideshowTargetState
 import id.algaffar.jwstv.ui.theme.LocalJwsTheme
 import java.io.File
 import java.util.Locale
@@ -212,34 +222,80 @@ private fun formatDurationSeconds(ms: Long): String {
     }
 }
 
+private fun resolveSlideDisplayName(slide: SlideItem): String {
+    val meta = slideMetaFor(slide.type)
+    return when {
+        slide.title.isNotBlank() -> slide.title
+        slide.type == "text" -> slide.content.lineSequence().firstOrNull()?.take(48)?.ifBlank { "Slide Teks" } ?: "Slide Teks"
+        else -> meta.label
+    }
+}
+
 /**
- * Group-based Slideshow Info Settings Tab (`slides`).
- * Supports creating multiple named Slideshow Groups (`Group 1`, `Group 2`, ...), where each group:
- * - Contains 1 or more Content/System slides with a live Total Slide Duration badge
- * - Selects 1 or more Floating Overlays by Title (displayed statically with equal duration = Total / Count)
- * - Configures Floating Overlay corner position (Kiri Atas / Kiri Bawah / Kanan Atas / Kanan Bawah)
- * - Toggles Card QR Infaq & QR Kas Online (rotating automatically on the horizontally opposite corner)
- * - Selects 1 or more target states (`MainSlideContainer`, `Slide Fullscreen`, `Jum'at`, `Ramadhan`, `Idul Fitri`, `Idul Adha`)
+ * Modular Sub-Tab 3.3: Slideshow Info (`slides`).
+ * Presents two clean sub-entries below Slideshow Info:
+ * 1. `Library Slide` (first, includes Pengaturan Umum Slideshow + slide CRUD)
+ * 2. `Group Slideshow` (second, picks slides from Library & configures State Tampil + Tambahan Tampil tabs)
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SlideSettingsTab(
     settings: AppStateSettings,
     actions: SettingsActions
 ) {
-    val palette = LocalJwsTheme.current
     val slideConfig = settings.slideConfig
+    val slideLibrary = remember(settings.slides) {
+        val byId = LinkedHashMap<String, SlideItem>()
+        for (sys in SlideItem.defaultSystemSlides()) {
+            byId[sys.id] = sys
+        }
+        for (item in settings.slides) {
+            if (item.id.isNotBlank()) {
+                byId[item.id] = item
+            }
+        }
+        byId.values.toList()
+    }
     val groups = settings.slideGroups
 
+    var activeDrawer by remember { mutableStateOf<String?>(null) } // "library" | "groups"
+    var libraryFilter by remember { mutableStateOf("all") } // "all" | "system" | "upload" | "custom_text"
     var expandedGroupId by remember { mutableStateOf<String?>(groups.firstOrNull()?.id) }
+    var expandedLibrarySlideId by remember { mutableStateOf<String?>(null) }
+
+    val confirmDelete = rememberDeleteConfirm(actions)
+
+    fun saveLibraryAndGroups(updatedLibrary: List<SlideItem>, updatedGroups: List<SlideshowGroup>) {
+        actions.onUpdateSettings { prev ->
+            prev.withLibraryAndGroups(updatedLibrary, updatedGroups)
+        }
+    }
 
     fun saveGroups(updatedGroups: List<SlideshowGroup>) {
-        actions.onUpdateSettings { prev ->
-            prev.copy(
-                slideGroups = updatedGroups,
-                slides = updatedGroups.flatMap { it.slides }
+        saveLibraryAndGroups(slideLibrary, updatedGroups)
+    }
+
+    fun saveLibrary(updatedLibrary: List<SlideItem>) {
+        saveLibraryAndGroups(updatedLibrary, groups)
+    }
+
+    fun deleteLibrarySlide(slideId: String) {
+        val target = slideLibrary.firstOrNull { it.id == slideId } ?: return
+        if (target.isProtectedSystemSlide()) return
+        val slideName = resolveSlideDisplayName(target)
+        confirmDelete.request(
+            ConfirmRequest(
+                title = "Hapus Slide dari Library?",
+                message = "Yakin ingin menghapus \"$slideName\" dari Library Slide? Slide ini akan otomatis terhapus dari list slide di semua Group Slideshow.",
+                confirmLabel = "Ya, Hapus",
+                successMessage = "🗑️ Slide \"$slideName\" dihapus dari Library & semua Group.",
+                onConfirm = {
+                    if (expandedLibrarySlideId == slideId) expandedLibrarySlideId = null
+                    actions.onUpdateSettings { prev ->
+                        prev.deleteSlideFromLibrary(slideId)
+                    }
+                }
             )
-        }
+        )
     }
 
     fun updateGroupAt(index: Int, updated: SlideshowGroup) {
@@ -249,44 +305,156 @@ fun SlideSettingsTab(
         saveGroups(list)
     }
 
+    fun createSlideItem(type: String): SlideItem {
+        val meta = slideMetaFor(type)
+        val newId = "slide_${System.currentTimeMillis()}_$type"
+        val source = when (type) {
+            "text" -> SlideItem.SOURCE_CUSTOM_TEXT
+            "image", "video" -> SlideItem.SOURCE_UPLOAD
+            else -> SlideItem.SOURCE_SYSTEM
+        }
+        return SlideItem(
+            id = newId,
+            title = meta.label,
+            content = when (type) {
+                "welcome" -> SlideItem.DEFAULT_WELCOME_TEMPLATE
+                "analog_clock" -> "Jam Analog Besar"
+                "text" -> "Tulis informasi atau pengumuman masjid di sini."
+                else -> ""
+            },
+            type = type,
+            source = source,
+            duration = if (type == "analog_clock") 20 else slideConfig.defaultDuration.coerceIn(4, 120),
+            enabled = true,
+            textStyle = SlideTextStyle()
+        )
+    }
+
+    fun addSlideToLibrary(newSlide: SlideItem) {
+        saveLibrary(slideLibrary + newSlide)
+        actions.onPostStatusMessage("✅ Slide '${resolveSlideDisplayName(newSlide)}' berhasil ditambahkan ke Library.")
+    }
+
     fun addNewGroup() {
         val nextName = SlideshowGroup.nextDefaultGroupName(groups)
         val newId = "group_${System.currentTimeMillis()}"
+        val defaultIds = SlideItem.defaultSystemSlides().map { it.id }
+        val defaultExtras = SlideshowOverlaySettings(
+            overlayIds = emptyList(),
+            overlayPosition = SlideshowGroup.POS_BOTTOM_LEFT,
+            qrContentIds = SlideshowOverlaySettings.ALL_QR_CONTENTS,
+            qrPositionMode = SlideshowGroup.QR_POS_AUTO_OPPOSITE
+        )
         val newGroup = SlideshowGroup(
             id = newId,
             name = nextName,
             enabled = true,
-            slides = emptyList(),
+            slideIds = defaultIds,
+            slides = defaultIds.mapNotNull { id -> slideLibrary.find { it.id == id } },
+            targetStates = listOf(
+                SlideshowTargetState.STANDBY.key,
+                SlideshowTargetState.STANDBY_SLIDESHOW.key
+            ),
+            standbyExtras = defaultExtras,
+            fullscreenExtras = defaultExtras,
             overlayIds = emptyList(),
+            overlayRenderArea = OverlayRenderArea.SLIDESHOW_BOX.key,
             overlayPosition = SlideshowGroup.POS_BOTTOM_LEFT,
+            qrRenderArea = OverlayRenderArea.SLIDESHOW_BOX.key,
+            qrPositionMode = SlideshowGroup.QR_POS_AUTO_OPPOSITE,
             showQrCard = true,
             showInMain = true,
-            showInSlideshow = true,
-            showInJumat = false,
-            showInRamadhan = false,
-            showInIdulFitri = false,
-            showInIdulAdha = false
+            showInSlideshow = true
         )
         saveGroups(groups + newGroup)
         expandedGroupId = newId
+        actions.onPostStatusMessage("✅ Group '$nextName' berhasil ditambahkan.")
     }
 
+    // ==================== MAIN SUB-MENU ENTRY (UNDER "SLIDESHOW INFO") ====================
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        // ==================== 1. PENGATURAN UMUM SLIDESHOW ====================
         HybridSectionCard(
-            title = "Pengaturan Umum Slideshow",
-            subtitle = "Atur auto-play, durasi default slide baru, dan batas resolusi video",
-            headerAction = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HybridButton(
-                        label = "Reset Default",
-                        icon = Icons.Default.Refresh,
-                        onClick = {
-                            val defaults = SlideshowGroup.defaultGroups()
-                            expandedGroupId = defaults.firstOrNull()?.id
-                            saveGroups(defaults)
-                        }
-                    )
+            title = "Struktur Pengelolaan Slideshow",
+            subtitle = "Siapkan konten terlebih dahulu di Library Slide, lalu susun Group Slideshow & pengaturan tampilnya"
+        ) {
+            HybridNavigationRow(
+                label = "1. Library Slide",
+                description = "Pengaturan umum slideshow (Auto-Play, Durasi Default, Resolusi Video) serta kelola semua konten slide System, Gambar, Video & Text",
+                valueSummary = "${slideLibrary.size} Slide",
+                icon = Icons.Default.Collections,
+                accentBadgeColor = Color(0xFFC084FC),
+                onClick = { activeDrawer = "library" }
+            )
+            HybridNavigationRow(
+                label = "2. Group Slideshow",
+                description = "Pilih slide dari Library, atur State Tampil (Standby / Fullscreen) serta Tambahan Tampil (Text Overlay, QR Code & HUD Widget)",
+                valueSummary = "${groups.size} Group",
+                icon = Icons.Default.Layers,
+                accentBadgeColor = Color(0xFFC084FC),
+                onClick = { activeDrawer = "groups" }
+            )
+        }
+
+        HybridInfoBanner(
+            text = "Alur simpel: (1) Buat/upload dan beri nama konten di Library Slide terlebih dahulu (menghapus slide di Library otomatis menghapusnya dari semua group). (2) Masuk ke Group Slideshow untuk memilih slide, menentukan State Tampil, dan mengatur Tambahan Tampil.",
+            accentColor = Color(0xFF38BDF8)
+        )
+    }
+
+    // ==================== LEVEL-3 SIDE DRAWERS ====================
+    when (activeDrawer) {
+        "library" -> {
+            HybridSideDrawer(
+                title = "Library Slide",
+                subtitle = "${slideLibrary.size} slide tersimpan • Pengaturan umum & gudang seluruh konten slide",
+                accentColor = Color(0xFFC084FC),
+                onDismiss = { activeDrawer = null }
+            ) {
+                LibrarySlideDrawerContent(
+                    settings = settings,
+                    slideLibrary = slideLibrary,
+                    libraryFilter = libraryFilter,
+                    expandedLibrarySlideId = expandedLibrarySlideId,
+                    actions = actions,
+                    onFilterChange = { libraryFilter = it },
+                    onToggleExpandSlide = { id ->
+                        expandedLibrarySlideId = if (expandedLibrarySlideId == id) null else id
+                    },
+                    onCreateSlideItem = ::createSlideItem,
+                    onAddSlideToLibrary = { slide ->
+                        addSlideToLibrary(slide)
+                        expandedLibrarySlideId = slide.id
+                    },
+                    onSaveLibrary = ::saveLibrary,
+                    onDeleteSlide = ::deleteLibrarySlide,
+                    onResetDefault = {
+                        confirmDelete.request(
+                            ConfirmRequest(
+                                title = "Reset Default Slideshow?",
+                                message = "Semua Library Slide kustom dan Group Slideshow akan dikembalikan ke bawaan (Welcome & Jam Analog).",
+                                confirmLabel = "Ya, Reset",
+                                successMessage = "🔄 Pengaturan Library & Group Slideshow dikembalikan ke default.",
+                                onConfirm = {
+                                    val defaultsLib = SlideItem.defaultSystemSlides()
+                                    val defaultsGrp = SlideshowGroup.defaultGroups()
+                                    expandedGroupId = defaultsGrp.firstOrNull()?.id
+                                    expandedLibrarySlideId = null
+                                    saveLibraryAndGroups(defaultsLib, defaultsGrp)
+                                }
+                            )
+                        )
+                    }
+                )
+            }
+        }
+
+        "groups" -> {
+            HybridSideDrawer(
+                title = "Group Slideshow",
+                subtitle = "${groups.size} group aktif • Pilih slide dari Library, atur State Tampil & Tambahan Tampil",
+                accentColor = Color(0xFFC084FC),
+                onDismiss = { activeDrawer = null },
+                headerAction = {
                     HybridButton(
                         label = "+ Tambah Group",
                         icon = Icons.Default.Add,
@@ -294,98 +462,314 @@ fun SlideSettingsTab(
                         onClick = { addNewGroup() }
                     )
                 }
-            }
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                HybridToggleRow(
-                    label = "Auto-Play Slideshow",
-                    description = "Putar group & slide bergantian otomatis sesuai durasi",
-                    checked = slideConfig.autoPlay,
-                    onCheckedChange = { v ->
-                        actions.onUpdateSettings { it.copy(slideConfig = it.slideConfig.copy(autoPlay = v)) }
+                GroupSlideshowDrawerContent(
+                    settings = settings,
+                    groups = groups,
+                    slideLibrary = slideLibrary,
+                    expandedGroupId = expandedGroupId,
+                    actions = actions,
+                    onToggleExpandGroup = { id ->
+                        expandedGroupId = if (expandedGroupId == id) null else id
                     },
-                    modifier = Modifier.weight(1f)
-                )
-                HybridNumberStepper(
-                    label = "Durasi Default Slide",
-                    value = slideConfig.defaultDuration,
-                    min = 4,
-                    max = 120,
-                    unit = "dtk",
-                    onValueChange = { v ->
-                        actions.onUpdateSettings { it.copy(slideConfig = it.slideConfig.copy(defaultDuration = v)) }
+                    onMoveGroup = { idx, delta ->
+                        val target = idx + delta
+                        if (target in groups.indices) {
+                            val list = groups.toMutableList()
+                            val moved = list.removeAt(idx)
+                            list.add(target, moved)
+                            saveGroups(list)
+                        }
                     },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "BATAS RESOLUSI VIDEO SLIDE",
-                    color = palette.textSecondary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                HybridSegmentedRow(
-                    options = listOf(
-                        "720p" to "HD (720p)",
-                        "1080p" to "Full HD (1080p)",
-                        "4k" to "Ultra HD (4K)",
-                        "unlimited" to "Tanpa Batas"
-                    ),
-                    selectedId = slideConfig.maxVideoResolution,
-                    onSelect = { res ->
-                        actions.onUpdateSettings { it.copy(slideConfig = it.slideConfig.copy(maxVideoResolution = res)) }
+                    onUpdateGroup = ::updateGroupAt,
+                    onDeleteGroup = { idx, groupId ->
+                        val grpName = groups.getOrNull(idx)?.name?.ifBlank { "Group ${idx + 1}" } ?: "Group"
+                        confirmDelete(
+                            itemLabel = "group slideshow",
+                            detail = grpName
+                        ) {
+                            if (expandedGroupId == groupId) expandedGroupId = null
+                            saveGroups(groups.filterIndexed { i, _ -> i != idx })
+                        }
                     }
                 )
             }
         }
+    }
+}
 
-        // ==================== 2. DAFTAR GROUP SLIDESHOW ====================
-        HybridSectionCard(
-            title = "Group Slideshow (${groups.size} Group)",
-            subtitle = "Setiap Group berisi 1+ slide, badge total durasi otomatis, pemilihan Judul Floating Overlay statis, posisi sudut, toggle Card QR berlawanan, dan pilihan State tayang"
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LibrarySlideDrawerContent(
+    settings: AppStateSettings,
+    slideLibrary: List<SlideItem>,
+    libraryFilter: String,
+    expandedLibrarySlideId: String?,
+    actions: SettingsActions,
+    onFilterChange: (String) -> Unit,
+    onToggleExpandSlide: (String) -> Unit,
+    onCreateSlideItem: (String) -> SlideItem,
+    onAddSlideToLibrary: (SlideItem) -> Unit,
+    onSaveLibrary: (List<SlideItem>) -> Unit,
+    onDeleteSlide: (String) -> Unit,
+    onResetDefault: () -> Unit
+) {
+    val palette = LocalJwsTheme.current
+    val slideConfig = settings.slideConfig
+
+    // ==================== 1. PENGATURAN UMUM SLIDESHOW (INSIDE LIBRARY SLIDE) ====================
+    HybridSectionCard(
+        title = "Pengaturan Umum Slideshow",
+        subtitle = "Auto-play, durasi default slide baru, batas resolusi video & reset default",
+        headerAction = {
+            HybridButton(
+                label = "Reset Default",
+                icon = Icons.Default.Refresh,
+                onClick = onResetDefault
+            )
+        }
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (groups.isEmpty()) {
-                HybridInfoBanner(
-                    text = "Belum ada Group Slideshow. Tekan '+ Tambah Group' di atas untuk membuat Group 1 atau tekan 'Reset Default'.",
-                    accentColor = Color(0xFF38BDF8)
-                )
-            } else {
-                groups.forEachIndexed { idx, group ->
-                    val isExpanded = expandedGroupId == group.id
-                    SlideshowGroupAccordionCard(
-                        groupIndex = idx,
-                        totalGroups = groups.size,
-                        group = group,
-                        allOverlays = settings.floatingOverlays,
-                        defaultSlideDuration = slideConfig.defaultDuration.coerceIn(4, 120),
-                        isExpanded = isExpanded,
-                        assetsRootDir = actions.assetsRootDir,
-                        actions = actions,
-                        onToggleExpand = {
-                            expandedGroupId = if (isExpanded) null else group.id
-                        },
-                        onMoveGroup = { delta ->
-                            val target = idx + delta
-                            if (target in groups.indices) {
-                                val list = groups.toMutableList()
-                                val moved = list.removeAt(idx)
-                                list.add(target, moved)
-                                saveGroups(list)
-                            }
-                        },
-                        onUpdateGroup = { updated -> updateGroupAt(idx, updated) },
-                        onDeleteGroup = {
-                            if (expandedGroupId == group.id) expandedGroupId = null
-                            saveGroups(groups.filterIndexed { i, _ -> i != idx })
-                        }
-                    )
+            HybridToggleRow(
+                label = "Auto-Play Slideshow",
+                description = "Putar group & slide bergantian otomatis sesuai durasi",
+                checked = slideConfig.autoPlay,
+                onCheckedChange = { v ->
+                    actions.onUpdateSettings { it.copy(slideConfig = it.slideConfig.copy(autoPlay = v)) }
+                },
+                modifier = Modifier.weight(1f)
+            )
+            HybridNumberStepper(
+                label = "Durasi Default Slide",
+                value = slideConfig.defaultDuration,
+                min = 4,
+                max = 120,
+                unit = "dtk",
+                onValueChange = { v ->
+                    actions.onUpdateSettings { it.copy(slideConfig = it.slideConfig.copy(defaultDuration = v)) }
+                },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = "BATAS RESOLUSI VIDEO SLIDE",
+                color = palette.textSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+            HybridSegmentedRow(
+                options = listOf(
+                    "720p" to "HD (720p)",
+                    "1080p" to "Full HD (1080p)",
+                    "4k" to "Ultra HD (4K)",
+                    "unlimited" to "Tanpa Batas"
+                ),
+                selectedId = slideConfig.maxVideoResolution,
+                onSelect = { res ->
+                    actions.onUpdateSettings { it.copy(slideConfig = it.slideConfig.copy(maxVideoResolution = res)) }
                 }
+            )
+        }
+    }
+
+    // ==================== 2. KELOLA LIBRARY SLIDE ====================
+    HybridSectionCard(
+        title = "Daftar Library Slide (${slideLibrary.size} Slide)",
+        subtitle = "Semua slide System, Upload Media (Foto/Video), dan Text Slide dikelola di sini. Menghapus slide di sini otomatis menghapusnya dari semua Group."
+    ) {
+        // Quick Create / Upload to Library (ONLY in Library Slide)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            HybridButton(
+                label = "+ Buat Text Slide",
+                icon = Icons.Default.TextFields,
+                isPrimary = true,
+                onClick = { onAddSlideToLibrary(onCreateSlideItem("text")) },
+                modifier = Modifier.weight(1f)
+            )
+            HybridButton(
+                label = "+ Upload Gambar",
+                icon = Icons.Default.Image,
+                isPrimary = true,
+                onClick = {
+                    actions.onPickImageAsset("slides") { path ->
+                        val newId = "slide_img_${System.currentTimeMillis()}"
+                        val fileNameTitle = path.substringAfterLast('/')
+                            .substringAfter('_')
+                            .substringBeforeLast('.')
+                            .replace('_', ' ')
+                            .ifBlank { "Poster Informasi" }
+                        onAddSlideToLibrary(
+                            SlideItem(
+                                id = newId,
+                                title = fileNameTitle,
+                                type = "image",
+                                source = SlideItem.SOURCE_UPLOAD,
+                                imageUrl = path,
+                                duration = slideConfig.defaultDuration.coerceIn(4, 120),
+                                enabled = true
+                            )
+                        )
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            )
+            HybridButton(
+                label = "+ Upload Video",
+                icon = Icons.Default.Videocam,
+                isPrimary = true,
+                onClick = {
+                    actions.onPickVideoAsset { path, title ->
+                        val newId = "slide_vid_${System.currentTimeMillis()}"
+                        onAddSlideToLibrary(
+                            SlideItem(
+                                id = newId,
+                                title = title.ifBlank { "Video Informasi" },
+                                type = "video",
+                                source = SlideItem.SOURCE_UPLOAD,
+                                videoUrl = path,
+                                duration = 30,
+                                enabled = true
+                            )
+                        )
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // Quick-add System slides
+        val systemTypes = SLIDE_TYPE_CATALOG.filter { it.type !in setOf("text", "image", "video") }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            systemTypes.forEach { meta ->
+                SlideQuickAddChip(
+                    meta = meta,
+                    onClick = { onAddSlideToLibrary(onCreateSlideItem(meta.type)) }
+                )
             }
+        }
+
+        // Filter by source
+        HybridSegmentedRow(
+            options = listOf(
+                "all" to "Semua",
+                SlideItem.SOURCE_SYSTEM to "System",
+                SlideItem.SOURCE_UPLOAD to "Media",
+                SlideItem.SOURCE_CUSTOM_TEXT to "Text Slide"
+            ),
+            selectedId = libraryFilter,
+            onSelect = onFilterChange
+        )
+
+        val filteredSlides = remember(slideLibrary, libraryFilter) {
+            if (libraryFilter == "all") slideLibrary
+            else slideLibrary.filter { it.resolvedSource() == libraryFilter }
+        }
+
+        filteredSlides.forEach { slide ->
+            val realIdx = slideLibrary.indexOfFirst { it.id == slide.id }
+            val isSlideExpanded = expandedLibrarySlideId == slide.id
+            SlideAccordionItem(
+                index = realIdx.coerceAtLeast(0),
+                totalCount = slideLibrary.size,
+                slide = slide,
+                isExpanded = isSlideExpanded,
+                assetsRootDir = actions.assetsRootDir,
+                onToggleExpand = { onToggleExpandSlide(slide.id) },
+                onMove = { delta ->
+                    val target = realIdx + delta
+                    if (realIdx in slideLibrary.indices && target in slideLibrary.indices) {
+                        val list = slideLibrary.toMutableList()
+                        val moved = list.removeAt(realIdx)
+                        list.add(target, moved)
+                        onSaveLibrary(list)
+                    }
+                },
+                onUpdate = { updated ->
+                    if (realIdx in slideLibrary.indices) {
+                        val list = slideLibrary.toMutableList()
+                        list[realIdx] = updated
+                        onSaveLibrary(list)
+                    }
+                },
+                onDelete = {
+                    if (!slide.isProtectedSystemSlide()) {
+                        onDeleteSlide(slide.id)
+                    }
+                },
+                onReplaceImage = {
+                    actions.onPickImageAsset("slides") { path ->
+                        if (realIdx in slideLibrary.indices) {
+                            val list = slideLibrary.toMutableList()
+                            list[realIdx] = slide.copy(imageUrl = path, source = SlideItem.SOURCE_UPLOAD)
+                            onSaveLibrary(list)
+                        }
+                    }
+                },
+                onReplaceVideo = {
+                    actions.onPickVideoAsset { path, title ->
+                        if (realIdx in slideLibrary.indices) {
+                            val list = slideLibrary.toMutableList()
+                            list[realIdx] = slide.copy(
+                                videoUrl = path,
+                                source = SlideItem.SOURCE_UPLOAD,
+                                title = slide.title.ifBlank { title }
+                            )
+                            onSaveLibrary(list)
+                        }
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun GroupSlideshowDrawerContent(
+    settings: AppStateSettings,
+    groups: List<SlideshowGroup>,
+    slideLibrary: List<SlideItem>,
+    expandedGroupId: String?,
+    actions: SettingsActions,
+    onToggleExpandGroup: (String) -> Unit,
+    onMoveGroup: (Int, Int) -> Unit,
+    onUpdateGroup: (Int, SlideshowGroup) -> Unit,
+    onDeleteGroup: (Int, String) -> Unit
+) {
+    if (groups.isEmpty()) {
+        HybridInfoBanner(
+            text = "Belum ada Group Slideshow. Tekan '+ Tambah Group' di pojok kanan atas. Jika kosong, semua state otomatis memutar Welcome & Jam Analog.",
+            accentColor = Color(0xFF38BDF8)
+        )
+    } else {
+        groups.forEachIndexed { idx, group ->
+            val isExpanded = expandedGroupId == group.id
+            SlideshowGroupAccordionCard(
+                groupIndex = idx,
+                totalGroups = groups.size,
+                group = group,
+                slideLibrary = slideLibrary,
+                allOverlays = settings.floatingOverlays,
+                masjidQrEnabled = settings.masjidQr.enabled,
+                onlineFinanceEnabled = settings.onlineFinance.enabled,
+                isExpanded = isExpanded,
+                actions = actions,
+                onToggleExpand = { onToggleExpandGroup(group.id) },
+                onMoveGroup = { delta -> onMoveGroup(idx, delta) },
+                onUpdateGroup = { updated -> onUpdateGroup(idx, updated) },
+                onDeleteGroup = { onDeleteGroup(idx, group.id) }
+            )
         }
     }
 }
@@ -396,10 +780,11 @@ private fun SlideshowGroupAccordionCard(
     groupIndex: Int,
     totalGroups: Int,
     group: SlideshowGroup,
+    slideLibrary: List<SlideItem>,
     allOverlays: List<FloatingOverlayItem>,
-    defaultSlideDuration: Int,
+    masjidQrEnabled: Boolean,
+    onlineFinanceEnabled: Boolean,
     isExpanded: Boolean,
-    assetsRootDir: File?,
     actions: SettingsActions,
     onToggleExpand: () -> Unit,
     onMoveGroup: (Int) -> Unit,
@@ -407,64 +792,108 @@ private fun SlideshowGroupAccordionCard(
     onDeleteGroup: () -> Unit
 ) {
     val palette = LocalJwsTheme.current
-    var expandedSlideId by remember(group.id) { mutableStateOf<String?>(null) }
+    val confirmDelete = rememberDeleteConfirm(actions)
 
-    val totalDurationSec = group.totalDurationSeconds
-    val activeOverlays = remember(group.overlayIds, allOverlays) {
-        group.resolveActiveOverlays(allOverlays)
+    // Main tab inside group card: "state" (State Tampil) | "extras" (Tambahan Tampil)
+    var activeGroupTab by remember(group.id) { mutableStateOf("state") }
+    // Sub-tab inside Tambahan Tampil: "area_slideshow" (Saat Area Slideshow) | "fullscreen" (Saat Fullscreen)
+    var activeExtrasSubTab by remember(group.id) { mutableStateOf("area_slideshow") }
+
+    val groupSlides = remember(group, slideLibrary) {
+        group.resolvedSlides(slideLibrary)
     }
-    val overlayPosLabel = SlideshowGroup.cornerPositionLabel(group.normalizedOverlayPosition)
-    val qrPosLabel = SlideshowGroup.cornerPositionLabel(group.qrCardPosition)
-
-    val stateBadges = remember(group) {
-        buildList {
-            if (group.showInMain) add("MainSlideContainer")
-            if (group.showInSlideshow) add("Slide Fullscreen")
-            if (group.showInJumat) add("Jum'at")
-            if (group.showInRamadhan) add("Ramadhan")
-            if (group.showInIdulFitri) add("Idul Fitri")
-            if (group.showInIdulAdha) add("Idul Adha")
-        }
+    val currentSlideIds = remember(group, slideLibrary) {
+        val libIds = slideLibrary.map { it.id }.toSet()
+        group.resolvedSlideIds().filter { it in libIds }
+    }
+    val activeGroupSlides = remember(groupSlides) {
+        groupSlides.filter { it.enabled }
+    }
+    val totalDurationSec = remember(activeGroupSlides) {
+        activeGroupSlides.sumOf { it.duration.coerceIn(4, 120) }
     }
 
-    fun addSlideToGroup(type: String) {
-        val meta = slideMetaFor(type)
-        val newId = "slide_${System.currentTimeMillis()}_$type"
-        val newSlide = SlideItem(
-            id = newId,
-            title = meta.label,
-            content = when (type) {
-                "welcome" -> SlideItem.DEFAULT_WELCOME_TEMPLATE
-                "analog_clock" -> "Jam Analog Besar"
-                "text" -> "Tulis informasi atau pengumuman masjid di sini."
-                else -> ""
-            },
-            type = type,
-            duration = if (type == "analog_clock") 20 else defaultSlideDuration,
-            enabled = true,
-            textStyle = SlideTextStyle()
+    val targetStatesSet = remember(group) { group.resolvedTargetStates() }
+    val hasStandbyState = remember(targetStatesSet) { targetStatesSet.any { it.isStandbyContext } }
+    val hasFullscreenState = remember(targetStatesSet) { targetStatesSet.any { it.isFullscreenContext } }
+
+    val standbyExtras = remember(group) { group.resolvedStandbyExtras() }
+    val fullscreenExtras = remember(group) { group.resolvedFullscreenExtras() }
+
+    val standbyActiveOverlays = remember(standbyExtras.overlayIds, allOverlays) {
+        standbyExtras.resolveActiveOverlays(allOverlays)
+    }
+    val fullscreenActiveOverlays = remember(fullscreenExtras.overlayIds, allOverlays) {
+        fullscreenExtras.resolveActiveOverlays(allOverlays)
+    }
+
+    fun setGroupSlideIds(ids: List<String>) {
+        val byId = slideLibrary.associateBy { it.id }
+        val cleanIds = ids.filter { byId.containsKey(it) }
+        onUpdateGroup(
+            group.copy(
+                slideIds = cleanIds,
+                slides = cleanIds.mapNotNull { byId[it] }
+            )
         )
-        onUpdateGroup(group.copy(slides = group.slides + newSlide))
-        if (type == "text" || type == "welcome") {
-            expandedSlideId = newId
-        }
     }
 
-    fun updateSlideInGroup(slideIdx: Int, updated: SlideItem) {
-        if (slideIdx !in group.slides.indices) return
-        val list = group.slides.toMutableList()
-        list[slideIdx] = updated
-        onUpdateGroup(group.copy(slides = list))
+    fun toggleTargetState(state: SlideshowTargetState) {
+        val current = targetStatesSet.toMutableSet()
+        if (state in current) current.remove(state) else current.add(state)
+        val keys = SlideshowTargetState.entries.filter { it in current }.map { it.key }
+        onUpdateGroup(
+            group.copy(
+                targetStates = keys,
+                displayArea = group.derivedDisplayArea(current).key,
+                showInMain = SlideshowTargetState.STANDBY in current,
+                showInSlideshow = SlideshowTargetState.STANDBY_SLIDESHOW in current,
+                showInJumat = SlideshowTargetState.WAKTU_JUMAT in current,
+                showInRamadhan = SlideshowTargetState.TARAWIH in current,
+                showInIdulFitri = SlideshowTargetState.IDUL_FITRI in current,
+                showInIdulAdha = SlideshowTargetState.IDUL_ADHA in current
+            )
+        )
+    }
+
+    fun updateStandbyExtras(updated: SlideshowOverlaySettings) {
+        val fs = group.resolvedFullscreenExtras()
+        val legacyOverlayIds = updated.overlayIds.ifEmpty { fs.overlayIds }
+        val legacyShowQr = updated.hasAnyQr || fs.hasAnyQr
+        onUpdateGroup(
+            group.copy(
+                standbyExtras = updated,
+                fullscreenExtras = fs,
+                overlayIds = legacyOverlayIds,
+                overlayPosition = updated.normalizedOverlayPosition,
+                qrPositionMode = updated.qrPositionMode,
+                showQrCard = legacyShowQr
+            )
+        )
+    }
+
+    fun updateFullscreenExtras(updated: SlideshowOverlaySettings) {
+        val sb = group.resolvedStandbyExtras()
+        val legacyOverlayIds = sb.overlayIds.ifEmpty { updated.overlayIds }
+        val legacyShowQr = sb.hasAnyQr || updated.hasAnyQr
+        onUpdateGroup(
+            group.copy(
+                standbyExtras = sb,
+                fullscreenExtras = updated,
+                overlayIds = legacyOverlayIds,
+                showQrCard = legacyShowQr
+            )
+        )
     }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(if (isExpanded) palette.bgPrimary else palette.bgPrimary.copy(alpha = 0.80f))
+            .background(if (isExpanded) TvSurfacePane else TvSurfacePane.copy(alpha = 0.84f))
             .border(
-                width = if (isExpanded) 2.dp else 1.5.dp,
-                color = if (isExpanded) palette.accent else palette.border,
+                width = if (isExpanded) 2.dp else 1.2.dp,
+                color = if (isExpanded) TvFocusCyan.copy(alpha = 0.85f) else TvSurfaceBorder,
                 shape = RoundedCornerShape(18.dp)
             )
     ) {
@@ -478,23 +907,23 @@ private fun SlideshowGroupAccordionCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(13.dp))
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(palette.accent.copy(alpha = 0.18f))
-                    .border(1.5.dp, palette.accent.copy(alpha = 0.55f), RoundedCornerShape(13.dp)),
+                    .border(1.5.dp, palette.accent.copy(alpha = 0.55f), RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.Layers,
                     contentDescription = null,
                     tint = palette.accent,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -502,26 +931,25 @@ private fun SlideshowGroupAccordionCard(
                 ) {
                     Text(
                         text = "#${groupIndex + 1}",
-                        color = palette.textSecondary,
+                        color = Color(0xFF94A3B8),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Black
                     )
                     Text(
                         text = group.name.ifBlank { "Group ${groupIndex + 1}" },
-                        color = if (group.enabled) palette.textPrimary else palette.textSecondary.copy(alpha = 0.55f),
-                        fontSize = 17.sp,
+                        color = if (group.enabled) Color(0xFFF8FAFC) else Color(0xFF64748B),
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Black,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    // Prominent Total Slide Duration Badge
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .background(Color(0xFF10B981).copy(alpha = 0.20f))
                             .border(1.dp, Color(0xFF10B981).copy(alpha = 0.65f), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 9.dp, vertical = 3.dp),
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -540,25 +968,31 @@ private fun SlideshowGroupAccordionCard(
                     }
                 }
 
-                val overlaySummary = if (activeOverlays.isEmpty()) {
-                    "Overlay: Tidak dipilih"
-                } else {
-                    val perDur = formatDurationSeconds(group.overlayDurationMillis(activeOverlays.size))
-                    "Overlay: ${activeOverlays.size} ($perDur/overlay • $overlayPosLabel)"
+                val extrasSummaryParts = buildList {
+                    add("${groupSlides.size} Slide")
+                    if (hasStandbyState) {
+                        add("Area Slideshow: Ov ${standbyActiveOverlays.size}, QR ${standbyExtras.normalizedQrContentIds.size}")
+                    }
+                    if (hasFullscreenState) {
+                        add("Fullscreen: Ov ${fullscreenActiveOverlays.size}, QR ${fullscreenExtras.normalizedQrContentIds.size}, HUD ${group.activeHudCount}")
+                    }
                 }
-                val qrSummary = if (group.showQrCard) "QR: Tampil ($qrPosLabel)" else "QR: Sembunyi"
-                val stateSummary = if (stateBadges.isEmpty()) "Belum ada state dipilih" else stateBadges.joinToString(", ")
+                val stateSummary = if (targetStatesSet.isEmpty()) {
+                    "Belum ada state"
+                } else {
+                    targetStatesSet.joinToString(", ") { it.label }
+                }
 
                 Text(
-                    text = "${group.slides.size} Slide • $overlaySummary • $qrSummary",
-                    color = palette.textSecondary,
+                    text = extrasSummaryParts.joinToString("  •  "),
+                    color = Color(0xFF94A3B8),
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "State: $stateSummary",
-                    color = palette.accentSecondary,
+                    color = TvFocusCyan,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -601,12 +1035,12 @@ private fun SlideshowGroupAccordionCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(palette.bgSecondary.copy(alpha = 0.42f))
-                    .border(1.dp, palette.border.copy(alpha = 0.6f))
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                    .background(TvSurfaceCanvas.copy(alpha = 0.72f))
+                    .border(1.dp, TvSurfaceBorder.copy(alpha = 0.8f))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // --- A. Nama Group & Badge Total Durasi ---
+                // --- 1. NAMA GROUP SLIDESHOW & BADGE TOTAL DURASI ---
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -617,7 +1051,7 @@ private fun SlideshowGroupAccordionCard(
                         value = group.name,
                         placeholder = "Group ${groupIndex + 1}",
                         onValueChange = { onUpdateGroup(group.copy(name = it)) },
-                        modifier = Modifier.weight(1.3f)
+                        modifier = Modifier.weight(1.35f)
                     )
                     Column(
                         modifier = Modifier
@@ -625,352 +1059,358 @@ private fun SlideshowGroupAccordionCard(
                             .clip(RoundedCornerShape(14.dp))
                             .background(Color(0xFF064E3B).copy(alpha = 0.55f))
                             .border(1.5.dp, Color(0xFF10B981).copy(alpha = 0.65f), RoundedCornerShape(14.dp))
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
                             text = "TOTAL DURASI SLIDE AKTIF",
                             color = Color(0xFFA7F3D0),
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 0.8.sp
                         )
                         Text(
-                            text = "$totalDurationSec Detik (${group.activeSlides.size}/${group.slides.size} Slide ON)",
+                            text = "$totalDurationSec Detik (${activeGroupSlides.size}/${groupSlides.size} Slide ON)",
                             color = Color.White,
-                            fontSize = 18.sp,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.Black
                         )
-                        if (activeOverlays.isNotEmpty() && totalDurationSec > 0) {
-                            val perOverlayStr = formatDurationSeconds(group.overlayDurationMillis(activeOverlays.size))
-                            Text(
-                                text = "Durasi/Overlay: $perOverlayStr ($totalDurationSec dtk ÷ ${activeOverlays.size})",
-                                color = Color(0xFF6EE7B7),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
                     }
                 }
 
-                // --- B. Pilih State Penayangan Group (Multi-Select) ---
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "TAMPILKAN GROUP INI DI STATE (BISA LEBIH DARI 1 STATE)",
-                        color = palette.textSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        SlideModeToggleChip(
-                            label = "MainSlideContainer",
-                            checked = group.showInMain,
-                            accent = Color(0xFF38BDF8),
-                            onToggle = { onUpdateGroup(group.copy(showInMain = !group.showInMain)) }
-                        )
-                        SlideModeToggleChip(
-                            label = "Slide Fullscreen",
-                            checked = group.showInSlideshow,
-                            accent = Color(0xFFC084FC),
-                            onToggle = { onUpdateGroup(group.copy(showInSlideshow = !group.showInSlideshow)) }
-                        )
-                        SlideModeToggleChip(
-                            label = "Jum'at",
-                            checked = group.showInJumat,
-                            accent = Color(0xFF22D3EE),
-                            onToggle = { onUpdateGroup(group.copy(showInJumat = !group.showInJumat)) }
-                        )
-                        SlideModeToggleChip(
-                            label = "Ramadhan",
-                            checked = group.showInRamadhan,
-                            accent = Color(0xFF10B981),
-                            onToggle = { onUpdateGroup(group.copy(showInRamadhan = !group.showInRamadhan)) }
-                        )
-                        SlideModeToggleChip(
-                            label = "Idul Fitri",
-                            checked = group.showInIdulFitri,
-                            accent = Color(0xFF818CF8),
-                            onToggle = { onUpdateGroup(group.copy(showInIdulFitri = !group.showInIdulFitri)) }
-                        )
-                        SlideModeToggleChip(
-                            label = "Idul Adha",
-                            checked = group.showInIdulAdha,
-                            accent = Color(0xFFFBBF24),
-                            onToggle = { onUpdateGroup(group.copy(showInIdulAdha = !group.showInIdulAdha)) }
-                        )
-                    }
-                }
-
-                // --- C. Pengaturan Floating Overlay & Card QR Infaq/Kas Online ---
+                // --- 2. CARD PILIH SLIDE (DARI LIBRARY — TINGGAL DI-KLIK) + LIST SLIDE RINGKAS ---
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(palette.bgPrimary.copy(alpha = 0.72f))
-                        .border(1.dp, palette.border, RoundedCornerShape(14.dp))
+                        .background(TvSurfacePane)
+                        .border(1.dp, TvSurfaceBorder, RoundedCornerShape(14.dp))
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Campaign,
-                            contentDescription = null,
-                            tint = palette.accent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "FLOATING OVERLAY STATIS & CARD QR INFAQ / KAS ONLINE",
-                            color = palette.accent,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 0.8.sp
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Collections,
+                                contentDescription = null,
+                                tint = TvFocusCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "PILIH SLIDE DARI LIBRARY",
+                                color = TvFocusCyan,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.8.sp
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(TvFocusCyan.copy(alpha = 0.16f))
+                                .border(1.dp, TvFocusCyan.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = "${groupSlides.size} Dipilih",
+                                color = TvFocusCyan,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
                     }
 
-                    // C1. Multi-select Judul Floating Overlay
-                    Text(
-                        text = "PILIH JUDUL FLOATING OVERLAY (STATIS • BISA 1 ATAU LEBIH)",
-                        color = palette.textSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    if (allOverlays.isEmpty()) {
+                    // Clickable chips sourced directly from Library Slide (by ID & Name)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        slideLibrary.forEach { libSlide ->
+                            val selectedIdx = currentSlideIds.indexOf(libSlide.id)
+                            val isSelected = selectedIdx >= 0
+                            val meta = slideMetaFor(libSlide.type)
+                            val displayName = resolveSlideDisplayName(libSlide)
+                            LibrarySlidePickChip(
+                                orderNumber = if (isSelected) selectedIdx + 1 else null,
+                                slideName = displayName,
+                                durationSec = libSlide.duration,
+                                badge = meta.shortBadge,
+                                accent = meta.accent,
+                                isDisabledInLibrary = !libSlide.enabled,
+                                onToggle = {
+                                    val nextIds = if (isSelected) {
+                                        currentSlideIds.filterNot { it == libSlide.id }
+                                    } else {
+                                        currentSlideIds + libSlide.id
+                                    }
+                                    setGroupSlideIds(nextIds)
+                                }
+                            )
+                        }
+                    }
+
+                    // Compact Selected Slide List: ONLY Name + Duration, ONLY Move Up / Move Down / Delete
+                    if (groupSlides.isEmpty()) {
                         HybridInfoBanner(
-                            text = "Belum ada data Floating Overlay. Tambahkan Judul & Pesan terlebih dahulu di menu Tampilan → Overlay Text.",
+                            text = "Belum ada slide dipilih. Klik slide dari Library di atas (jika kosong otomatis memakai Welcome & Jam Analog).",
                             accentColor = Color(0xFFF59E0B)
                         )
                     } else {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            allOverlays.forEachIndexed { ovIdx, ov ->
-                                val isSelected = ov.id in group.overlayIds
-                                val orderNum = if (isSelected) group.overlayIds.indexOf(ov.id) + 1 else null
-                                val chipLabel = buildString {
-                                    if (orderNum != null) append("#$orderNum ")
-                                    append(ov.title.ifBlank { "Overlay ${ovIdx + 1}" })
-                                }
-                                SlideModeToggleChip(
-                                    label = chipLabel,
-                                    checked = isSelected,
-                                    accent = Color(0xFF38BDF8),
-                                    onToggle = {
-                                        val nextIds = if (isSelected) {
-                                            group.overlayIds.filterNot { it == ov.id }
-                                        } else {
-                                            group.overlayIds + ov.id
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(TvSurfaceBorder.copy(alpha = 0.7f))
+                        )
+                        Text(
+                            text = "LIST SLIDE GROUP (${groupSlides.size} SLIDE • URUTAN PUTAR)",
+                            color = Color(0xFF94A3B8),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.6.sp
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            groupSlides.forEachIndexed { slideIdx, slide ->
+                                GroupSlideSimpleRow(
+                                    index = slideIdx,
+                                    totalCount = groupSlides.size,
+                                    slideName = resolveSlideDisplayName(slide),
+                                    durationSec = slide.duration,
+                                    onMoveUp = {
+                                        if (slideIdx > 0 && slideIdx in currentSlideIds.indices) {
+                                            val list = currentSlideIds.toMutableList()
+                                            val moved = list.removeAt(slideIdx)
+                                            list.add(slideIdx - 1, moved)
+                                            setGroupSlideIds(list)
                                         }
-                                        onUpdateGroup(group.copy(overlayIds = nextIds))
+                                    },
+                                    onMoveDown = {
+                                        if (slideIdx < currentSlideIds.lastIndex && slideIdx in currentSlideIds.indices) {
+                                            val list = currentSlideIds.toMutableList()
+                                            val moved = list.removeAt(slideIdx)
+                                            list.add(slideIdx + 1, moved)
+                                            setGroupSlideIds(list)
+                                        }
+                                    },
+                                    onDelete = {
+                                        val slideName = resolveSlideDisplayName(slide)
+                                        confirmDelete(
+                                            itemLabel = "slide dari group",
+                                            detail = slideName,
+                                            title = "Keluarkan Slide dari Group?",
+                                            message = "Yakin ingin menghapus \"$slideName\" dari group \"${group.name.ifBlank { "Group ${groupIndex + 1}" }}\"? Slide tetap tersimpan di Library Slide.",
+                                            confirmLabel = "Ya, Keluarkan",
+                                            successMessage = "🗑️ Slide \"$slideName\" dikeluarkan dari group."
+                                        ) {
+                                            setGroupSlideIds(currentSlideIds.filterIndexed { i, _ -> i != slideIdx })
+                                        }
                                     }
                                 )
                             }
                         }
                     }
-
-                    // C2. Posisi Floating Overlay (4 Sudut)
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "POSISI FLOATING OVERLAY DITAMPILKAN",
-                            color = palette.textSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        HybridSegmentedRow(
-                            options = listOf(
-                                SlideshowGroup.POS_TOP_LEFT to "Kiri Atas",
-                                SlideshowGroup.POS_BOTTOM_LEFT to "Kiri Bawah",
-                                SlideshowGroup.POS_TOP_RIGHT to "Kanan Atas",
-                                SlideshowGroup.POS_BOTTOM_RIGHT to "Kanan Bawah"
-                            ),
-                            selectedId = group.normalizedOverlayPosition,
-                            onSelect = { pos ->
-                                onUpdateGroup(group.copy(overlayPosition = pos))
-                            }
-                        )
-                    }
-
-                    // C3. Hide / Unhide Card QR Infaq & QR Kas Online (Berlawanan Kiri/Kanan)
-                    HybridToggleRow(
-                        label = "Tampilkan Card QR Infaq & QR Kas Online (Bergiliran)",
-                        description = if (group.showQrCard) {
-                            "Posisi Card QR otomatis di $qrPosLabel (berlawanan kiri/kanan dengan Floating Overlay di $overlayPosLabel)"
-                        } else {
-                            "Card QR Infaq & QR Kas Online disembunyikan saat group ini tayang"
-                        },
-                        checked = group.showQrCard,
-                        onCheckedChange = { show ->
-                            onUpdateGroup(group.copy(showQrCard = show))
-                        }
-                    )
                 }
 
-                // --- D. Tambah Slide ke Dalam Group Ini ---
+                // --- 3. TABBED PANEL: STATE TAMPIL & TAMBAHAN TAMPIL ---
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(palette.bgPrimary.copy(alpha = 0.72f))
-                        .border(1.dp, palette.border, RoundedCornerShape(14.dp))
+                        .background(TvSurfacePane)
+                        .border(1.dp, TvSurfaceBorder, RoundedCornerShape(14.dp))
                         .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = "TAMBAH SLIDE KE ${group.name.ifBlank { "GROUP ${groupIndex + 1}" }.uppercase()}",
-                        color = palette.accent,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.8.sp
+                    val extrasModeCount = (if (hasStandbyState) 1 else 0) + (if (hasFullscreenState) 1 else 0)
+                    GroupTabBar(
+                        tabs = listOf(
+                            GroupTabSpec(
+                                id = "state",
+                                label = "State Tampil (${targetStatesSet.size})",
+                                icon = Icons.Default.Slideshow
+                            ),
+                            GroupTabSpec(
+                                id = "extras",
+                                label = if (extrasModeCount > 0) "Tambahan Tampil ($extrasModeCount Mode)" else "Tambahan Tampil",
+                                icon = Icons.Default.Tune
+                            )
+                        ),
+                        selectedId = activeGroupTab,
+                        onSelect = { activeGroupTab = it }
                     )
-                    Text(
-                        text = "SLIDE KONTEN",
-                        color = palette.textSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        HybridButton(
-                            label = "+ Slide Teks",
-                            icon = Icons.Default.TextFields,
-                            isPrimary = true,
-                            onClick = { addSlideToGroup("text") },
-                            modifier = Modifier.weight(1f)
-                        )
-                        HybridButton(
-                            label = "+ Slide Gambar",
-                            icon = Icons.Default.Image,
-                            isPrimary = true,
-                            onClick = {
-                                actions.onPickImageAsset("slides") { path ->
-                                    val newId = "slide_img_${System.currentTimeMillis()}"
-                                    val fileNameTitle = path.substringAfterLast('/')
-                                        .substringAfter('_')
-                                        .substringBeforeLast('.')
-                                        .replace('_', ' ')
-                                        .ifBlank { "Poster Informasi" }
-                                    val newSlide = SlideItem(
-                                        id = newId,
-                                        title = fileNameTitle,
-                                        type = "image",
-                                        imageUrl = path,
-                                        duration = defaultSlideDuration,
-                                        enabled = true
-                                    )
-                                    onUpdateGroup(group.copy(slides = group.slides + newSlide))
-                                }
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                        HybridButton(
-                            label = "+ Slide Video",
-                            icon = Icons.Default.Videocam,
-                            isPrimary = true,
-                            onClick = {
-                                actions.onPickVideoAsset { path, title ->
-                                    val newId = "slide_vid_${System.currentTimeMillis()}"
-                                    val newSlide = SlideItem(
-                                        id = newId,
-                                        title = title.ifBlank { "Video Masjid" },
-                                        type = "video",
-                                        videoUrl = path,
-                                        duration = 30,
-                                        enabled = true
-                                    )
-                                    onUpdateGroup(group.copy(slides = group.slides + newSlide))
-                                }
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
 
-                    Text(
-                        text = "SLIDE SYSTEM OTOMATIS",
-                        color = palette.textSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    val systemTypes = SLIDE_TYPE_CATALOG.filter { it.type !in setOf("text", "image", "video") }
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        systemTypes.forEach { meta ->
-                            SlideQuickAddChip(
-                                meta = meta,
-                                onClick = { addSlideToGroup(meta.type) }
+                    if (activeGroupTab == "state") {
+                        // ===== TAB 1: STATE TAMPIL (AREA TAMPIL DIHILANGKAN) =====
+                        val standbyColors = listOf(Color(0xFF38BDF8), Color(0xFF6366F1), Color(0xFFF97316))
+                        val fullscreenColors = listOf(
+                            Color(0xFFC084FC),
+                            Color(0xFFF59E0B),
+                            Color(0xFFFBBF24),
+                            Color(0xFF22D3EE),
+                            Color(0xFF10B981),
+                            Color(0xFF818CF8),
+                            Color(0xFFFB923C),
+                            Color(0xFF34D399)
+                        )
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(TvSurfaceCanvas.copy(alpha = 0.65f))
+                                .border(1.dp, TvSurfaceBorder, RoundedCornerShape(12.dp))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "STANDBY (AREA SLIDESHOW)",
+                                color = Color(0xFF38BDF8),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.7.sp
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SlideshowTargetState.standbyEntries.forEachIndexed { idx, st ->
+                                    val chipLabel = if (st == SlideshowTargetState.STANDBY) {
+                                        "Standby (Area Slideshow)"
+                                    } else {
+                                        st.label
+                                    }
+                                    SlideModeToggleChip(
+                                        label = chipLabel,
+                                        checked = st in targetStatesSet,
+                                        accent = standbyColors[idx % standbyColors.size],
+                                        onToggle = { toggleTargetState(st) }
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(TvSurfaceCanvas.copy(alpha = 0.65f))
+                                .border(1.dp, TvSurfaceBorder, RoundedCornerShape(12.dp))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "FULLSCREEN",
+                                color = Color(0xFFC084FC),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.7.sp
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SlideshowTargetState.fullscreenEntries.forEachIndexed { idx, st ->
+                                    SlideModeToggleChip(
+                                        label = st.label,
+                                        checked = st in targetStatesSet,
+                                        accent = fullscreenColors[idx % fullscreenColors.size],
+                                        onToggle = { toggleTargetState(st) }
+                                    )
+                                }
+                            }
+                        }
+
+                        val activeModesText = buildList {
+                            if (hasStandbyState) add("Saat Area Slideshow")
+                            if (hasFullscreenState) add("Saat Fullscreen")
+                        }
+                        if (activeModesText.isEmpty()) {
+                            HybridInfoBanner(
+                                text = "Belum ada State Tampil yang dicentang. Centang minimal 1 state agar group ini tampil & mengaktifkan Tab Tambahan Tampil.",
+                                accentColor = Color(0xFFF59E0B)
+                            )
+                        } else {
+                            HybridInfoBanner(
+                                text = "Tab Tambahan Tampil aktif untuk: ${activeModesText.joinToString(" & ")}.",
+                                accentColor = Color(0xFF10B981)
                             )
                         }
-                    }
-                }
-
-                // --- E. Daftar Slide di Dalam Group Ini ---
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "DAFTAR SLIDE DALAM GROUP (${group.slides.size} SLIDE • TOTAL $totalDurationSec DTK)",
-                        color = palette.textSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    if (group.slides.isEmpty()) {
-                        HybridInfoBanner(
-                            text = "Group ini belum memiliki slide. Tambahkan minimal 1 Slide Konten atau Slide System di atas agar group dapat ditayangkan.",
-                            accentColor = Color(0xFFF59E0B)
-                        )
                     } else {
-                        group.slides.forEachIndexed { slideIdx, slide ->
-                            val isSlideExpanded = expandedSlideId == slide.id
-                            SlideAccordionItem(
-                                index = slideIdx,
-                                totalCount = group.slides.size,
-                                slide = slide,
-                                isExpanded = isSlideExpanded,
-                                assetsRootDir = assetsRootDir,
-                                onToggleExpand = {
-                                    expandedSlideId = if (isSlideExpanded) null else slide.id
-                                },
-                                onMove = { delta ->
-                                    val target = slideIdx + delta
-                                    if (target in group.slides.indices) {
-                                        val list = group.slides.toMutableList()
-                                        val moved = list.removeAt(slideIdx)
-                                        list.add(target, moved)
-                                        onUpdateGroup(group.copy(slides = list))
-                                    }
-                                },
-                                onUpdate = { updated -> updateSlideInGroup(slideIdx, updated) },
-                                onDelete = {
-                                    if (expandedSlideId == slide.id) expandedSlideId = null
-                                    onUpdateGroup(
-                                        group.copy(slides = group.slides.filterIndexed { i, _ -> i != slideIdx })
+                        // ===== TAB 2: TAMBAHAN TAMPIL (2 SUB-TAB DINAMIS) =====
+                        val availableSubTabs = buildList {
+                            if (hasStandbyState) {
+                                add(
+                                    GroupTabSpec(
+                                        id = "area_slideshow",
+                                        label = "Saat Area Slideshow",
+                                        icon = Icons.Default.Dashboard
                                     )
-                                },
-                                onReplaceImage = {
-                                    actions.onPickImageAsset("slides") { path ->
-                                        updateSlideInGroup(slideIdx, slide.copy(imageUrl = path))
-                                    }
-                                },
-                                onReplaceVideo = {
-                                    actions.onPickVideoAsset { path, title ->
-                                        updateSlideInGroup(
-                                            slideIdx,
-                                            slide.copy(
-                                                videoUrl = path,
-                                                title = slide.title.ifBlank { title }
-                                            )
-                                        )
-                                    }
-                                }
+                                )
+                            }
+                            if (hasFullscreenState) {
+                                add(
+                                    GroupTabSpec(
+                                        id = "fullscreen",
+                                        label = "Saat Fullscreen",
+                                        icon = Icons.Default.Monitor
+                                    )
+                                )
+                            }
+                        }
+
+                        if (availableSubTabs.isEmpty()) {
+                            HybridInfoBanner(
+                                text = "Belum ada State Tampil yang dicentang. Centang Standby (Area Slideshow) atau state Fullscreen pada tab State Tampil terlebih dahulu.",
+                                accentColor = Color(0xFFF59E0B)
                             )
+                        } else {
+                            val effectiveSubTab = if (availableSubTabs.any { it.id == activeExtrasSubTab }) {
+                                activeExtrasSubTab
+                            } else {
+                                availableSubTabs.first().id
+                            }
+
+                            GroupTabBar(
+                                tabs = availableSubTabs,
+                                selectedId = effectiveSubTab,
+                                isSubLevel = true,
+                                onSelect = { activeExtrasSubTab = it }
+                            )
+
+                            if (effectiveSubTab == "area_slideshow") {
+                                // Sub-tab 1: Saat Area Slideshow (Text Overlay + QR Code; TANPA Area Tampil)
+                                OverlayAndQrExtrasEditor(
+                                    extras = standbyExtras,
+                                    allOverlays = allOverlays,
+                                    totalDurationSec = totalDurationSec,
+                                    masjidQrEnabled = masjidQrEnabled,
+                                    onlineFinanceEnabled = onlineFinanceEnabled,
+                                    onUpdate = ::updateStandbyExtras
+                                )
+                            } else {
+                                // Sub-tab 2: Saat Fullscreen (Text Overlay + QR Code + HUD Widget; TANPA Area Tampil)
+                                OverlayAndQrExtrasEditor(
+                                    extras = fullscreenExtras,
+                                    allOverlays = allOverlays,
+                                    totalDurationSec = totalDurationSec,
+                                    masjidQrEnabled = masjidQrEnabled,
+                                    onlineFinanceEnabled = onlineFinanceEnabled,
+                                    onUpdate = ::updateFullscreenExtras
+                                )
+
+                                FullscreenHudExtrasEditor(
+                                    group = group,
+                                    onUpdateGroup = onUpdateGroup
+                                )
+                            }
                         }
                     }
                 }
@@ -979,11 +1419,634 @@ private fun SlideshowGroupAccordionCard(
     }
 }
 
+/**
+ * Compact selected slide row inside Group Slideshow:
+ * Displays ONLY slide name & duration, and ONLY Move Up, Move Down, and Delete actions.
+ */
+@Composable
+private fun GroupSlideSimpleRow(
+    index: Int,
+    totalCount: Int,
+    slideName: String,
+    durationSec: Int,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(TvSurfaceRow)
+            .border(1.dp, TvSurfaceBorder, RoundedCornerShape(10.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "#${index + 1}",
+            color = TvFocusCyan,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Black
+        )
+        Text(
+            text = slideName,
+            color = Color(0xFFF8FAFC),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(Color(0xFF10B981).copy(alpha = 0.16f))
+                .padding(horizontal = 8.dp, vertical = 3.dp)
+        ) {
+            Text(
+                text = "$durationSec dtk",
+                color = Color(0xFF6EE7B7),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (index > 0) {
+                HybridButton(label = "", icon = Icons.Default.ArrowUpward, onClick = onMoveUp)
+            }
+            if (index < totalCount - 1) {
+                HybridButton(label = "", icon = Icons.Default.ArrowDownward, onClick = onMoveDown)
+            }
+            HybridButton(
+                label = "",
+                icon = Icons.Default.Delete,
+                isDanger = true,
+                onClick = onDelete
+            )
+        }
+    }
+}
+
+/**
+ * Shared Content + Position editor for Text Overlay & QR Code (Area Tampil removed).
+ * Reused independently for both "Saat Area Slideshow" and "Saat Fullscreen" sub-tabs.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OverlayAndQrExtrasEditor(
+    extras: SlideshowOverlaySettings,
+    allOverlays: List<FloatingOverlayItem>,
+    totalDurationSec: Int,
+    masjidQrEnabled: Boolean,
+    onlineFinanceEnabled: Boolean,
+    onUpdate: (SlideshowOverlaySettings) -> Unit
+) {
+    val activeOverlays = remember(extras.overlayIds, allOverlays) {
+        extras.resolveActiveOverlays(allOverlays)
+    }
+    val overlayPosLabel = SlideshowGroup.cornerPositionLabel(extras.normalizedOverlayPosition)
+    val qrPosLabel = SlideshowGroup.cornerPositionLabel(extras.resolvedQrCardPosition)
+    val selectedQrIds = extras.normalizedQrContentIds
+
+    // 1. TEXT OVERLAY (Konten + Posisi)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(TvSurfaceCanvas.copy(alpha = 0.65f))
+            .border(1.dp, TvSurfaceBorder, RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Campaign,
+                    contentDescription = null,
+                    tint = Color(0xFF38BDF8),
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "TEXT OVERLAY",
+                    color = Color(0xFF38BDF8),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.7.sp
+                )
+            }
+            Text(
+                text = if (activeOverlays.isEmpty()) "Tidak Tampil" else "${activeOverlays.size} Dipilih • $overlayPosLabel",
+                color = if (activeOverlays.isEmpty()) Color(0xFF64748B) else Color(0xFF6EE7B7),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Text(
+            text = "KONTEN TEXT OVERLAY (KLIK UNTUK PILIH / NONAKTIFKAN)",
+            color = Color(0xFF94A3B8),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        if (allOverlays.isEmpty()) {
+            HybridInfoBanner(
+                text = "Belum ada data Floating Overlay. Tambahkan di menu Tampilan → Overlay & Info/PHBI.",
+                accentColor = Color(0xFFF59E0B)
+            )
+        } else {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                allOverlays.forEachIndexed { ovIdx, ov ->
+                    val isSelected = ov.id in extras.overlayIds
+                    val orderNum = if (isSelected) extras.overlayIds.indexOf(ov.id) + 1 else null
+                    val chipLabel = buildString {
+                        if (orderNum != null) append("#$orderNum ")
+                        append(ov.title.ifBlank { "Overlay ${ovIdx + 1}" })
+                    }
+                    SlideModeToggleChip(
+                        label = chipLabel,
+                        checked = isSelected,
+                        accent = Color(0xFF38BDF8),
+                        onToggle = {
+                            val nextIds = if (isSelected) {
+                                extras.overlayIds.filterNot { it == ov.id }
+                            } else {
+                                extras.overlayIds + ov.id
+                            }
+                            onUpdate(extras.copy(overlayIds = nextIds))
+                        }
+                    )
+                }
+            }
+        }
+
+        if (activeOverlays.isNotEmpty()) {
+            Text(
+                text = "POSISI TEXT OVERLAY",
+                color = Color(0xFF94A3B8),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+            HybridSegmentedRow(
+                options = listOf(
+                    SlideshowGroup.POS_TOP_LEFT to "Kiri Atas",
+                    SlideshowGroup.POS_BOTTOM_LEFT to "Kiri Bawah",
+                    SlideshowGroup.POS_TOP_RIGHT to "Kanan Atas",
+                    SlideshowGroup.POS_BOTTOM_RIGHT to "Kanan Bawah"
+                ),
+                selectedId = extras.normalizedOverlayPosition,
+                onSelect = { pos -> onUpdate(extras.copy(overlayPosition = pos)) }
+            )
+            if (totalDurationSec > 0) {
+                val perOverlayMs = (totalDurationSec.coerceAtLeast(1) * 1000L / activeOverlays.size).coerceAtLeast(1000L)
+                Text(
+                    text = "Durasi per overlay: ${formatDurationSeconds(perOverlayMs)} ($totalDurationSec dtk ÷ ${activeOverlays.size})",
+                    color = Color(0xFF6EE7B7),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+
+    // 2. QR CODE (Konten + Posisi)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(TvSurfaceCanvas.copy(alpha = 0.65f))
+            .border(1.dp, TvSurfaceBorder, RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.QrCode2,
+                    contentDescription = null,
+                    tint = Color(0xFF10B981),
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "QR CODE",
+                    color = Color(0xFF10B981),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.7.sp
+                )
+            }
+            Text(
+                text = if (selectedQrIds.isEmpty()) "Tidak Tampil" else "${selectedQrIds.size} Dipilih • $qrPosLabel",
+                color = if (selectedQrIds.isEmpty()) Color(0xFF64748B) else Color(0xFF6EE7B7),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Text(
+            text = "KONTEN QR CODE (KLIK UNTUK PILIH / NONAKTIFKAN)",
+            color = Color(0xFF94A3B8),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val infaqSelected = SlideshowOverlaySettings.QR_CONTENT_INFAQ in selectedQrIds
+            val financeSelected = SlideshowOverlaySettings.QR_CONTENT_FINANCE in selectedQrIds
+
+            SlideModeToggleChip(
+                label = if (masjidQrEnabled) "QR Infaq Masjid" else "QR Infaq Masjid (Belum Aktif di Menu Masjid)",
+                checked = infaqSelected,
+                accent = Color(0xFF10B981),
+                onToggle = {
+                    val next = if (infaqSelected) {
+                        selectedQrIds.filterNot { it == SlideshowOverlaySettings.QR_CONTENT_INFAQ }
+                    } else {
+                        selectedQrIds + SlideshowOverlaySettings.QR_CONTENT_INFAQ
+                    }
+                    onUpdate(extras.copy(qrContentIds = next))
+                }
+            )
+            SlideModeToggleChip(
+                label = if (onlineFinanceEnabled) "QR Kas Online" else "QR Kas Online (Belum Aktif di Menu Masjid)",
+                checked = financeSelected,
+                accent = Color(0xFF60A5FA),
+                onToggle = {
+                    val next = if (financeSelected) {
+                        selectedQrIds.filterNot { it == SlideshowOverlaySettings.QR_CONTENT_FINANCE }
+                    } else {
+                        selectedQrIds + SlideshowOverlaySettings.QR_CONTENT_FINANCE
+                    }
+                    onUpdate(extras.copy(qrContentIds = next))
+                }
+            )
+        }
+
+        if (selectedQrIds.isNotEmpty()) {
+            Text(
+                text = "POSISI QR CODE (EFEKTIF: $qrPosLabel)",
+                color = Color(0xFF94A3B8),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+            HybridSegmentedRow(
+                options = listOf(
+                    SlideshowGroup.QR_POS_AUTO_OPPOSITE to "Otomatis Berlawanan",
+                    SlideshowGroup.POS_TOP_LEFT to "Kiri Atas",
+                    SlideshowGroup.POS_BOTTOM_LEFT to "Kiri Bawah",
+                    SlideshowGroup.POS_TOP_RIGHT to "Kanan Atas",
+                    SlideshowGroup.POS_BOTTOM_RIGHT to "Kanan Bawah"
+                ),
+                selectedId = extras.qrPositionMode,
+                onSelect = { posMode -> onUpdate(extras.copy(qrPositionMode = posMode)) }
+            )
+        }
+    }
+}
+
+/**
+ * Fullscreen-only HUD Widget editor (Konten + Posisi; Area Tampil removed).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FullscreenHudExtrasEditor(
+    group: SlideshowGroup,
+    onUpdateGroup: (SlideshowGroup) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(TvSurfaceCanvas.copy(alpha = 0.65f))
+            .border(1.dp, TvSurfaceBorder, RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Monitor,
+                    contentDescription = null,
+                    tint = Color(0xFFC084FC),
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "HUD WIDGET (KHUSUS FULLSCREEN)",
+                    color = Color(0xFFC084FC),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.7.sp
+                )
+            }
+            Text(
+                text = if (group.activeHudCount == 0) "Tidak Tampil" else "${group.activeHudCount} Widget Aktif",
+                color = if (group.activeHudCount == 0) Color(0xFF64748B) else Color(0xFFD8B4FE),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Text(
+            text = "KONTEN HUD WIDGET",
+            color = Color(0xFF94A3B8),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SlideModeToggleChip(
+                label = "Identitas Simple (Logo+Nama)",
+                checked = group.showIdentitySimple,
+                accent = Color(0xFF38BDF8),
+                onToggle = { onUpdateGroup(group.copy(showIdentitySimple = !group.showIdentitySimple)) }
+            )
+            SlideModeToggleChip(
+                label = "Card Tanggal",
+                checked = group.showDateCard,
+                accent = Color(0xFF818CF8),
+                onToggle = { onUpdateGroup(group.copy(showDateCard = !group.showDateCard)) }
+            )
+            SlideModeToggleChip(
+                label = "Jam Card",
+                checked = group.showClockCard,
+                accent = Color(0xFFFBBF24),
+                onToggle = { onUpdateGroup(group.copy(showClockCard = !group.showClockCard)) }
+            )
+            SlideModeToggleChip(
+                label = "Carousel PrayerTime",
+                checked = group.showPrayerCarousel,
+                accent = Color(0xFF10B981),
+                onToggle = { onUpdateGroup(group.copy(showPrayerCarousel = !group.showPrayerCarousel)) }
+            )
+            SlideModeToggleChip(
+                label = "Card Next Prayer",
+                checked = group.showNextPrayerCard,
+                accent = Color(0xFFC084FC),
+                onToggle = { onUpdateGroup(group.copy(showNextPrayerCard = !group.showNextPrayerCard)) }
+            )
+        }
+
+        // Contextual Position Controls for enabled HUD Widgets
+        if (group.hasAnyHeaderHud) {
+            Text(
+                text = "POSISI HEADER (IDENTITAS / TANGGAL / JAM)",
+                color = Color(0xFF94A3B8),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+            HybridSegmentedRow(
+                options = listOf(
+                    SlideshowGroup.HUD_HEADER_TOP to "Atas (Normal: Identitas Kiri, Jam Kanan)",
+                    SlideshowGroup.HUD_HEADER_TOP_REVERSED to "Atas (Terbalik: Jam Kiri, Identitas Kanan)"
+                ),
+                selectedId = group.normalizedHudHeaderPosition,
+                onSelect = { pos -> onUpdateGroup(group.copy(hudHeaderPosition = pos)) }
+            )
+        }
+
+        if (group.showPrayerCarousel) {
+            Text(
+                text = "POSISI CAROUSEL PRAYERTIME",
+                color = Color(0xFF94A3B8),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+            HybridSegmentedRow(
+                options = listOf(
+                    SlideshowGroup.HUD_CAROUSEL_BOTTOM to "Bawah (Horizontal)",
+                    SlideshowGroup.HUD_CAROUSEL_LEFT to "Kiri (Vertikal)",
+                    SlideshowGroup.HUD_CAROUSEL_RIGHT to "Kanan (Vertikal)"
+                ),
+                selectedId = group.normalizedHudCarouselPosition,
+                onSelect = { pos -> onUpdateGroup(group.copy(hudCarouselPosition = pos)) }
+            )
+        }
+
+        if (group.showNextPrayerCard) {
+            Text(
+                text = "POSISI CARD NEXT PRAYER",
+                color = Color(0xFF94A3B8),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+            HybridSegmentedRow(
+                options = listOf(
+                    SlideshowGroup.POS_TOP_LEFT to "Kiri Atas",
+                    SlideshowGroup.POS_BOTTOM_LEFT to "Kiri Bawah",
+                    SlideshowGroup.POS_TOP_RIGHT to "Kanan Atas",
+                    SlideshowGroup.POS_BOTTOM_RIGHT to "Kanan Bawah"
+                ),
+                selectedId = group.normalizedNextPrayerPosition,
+                onSelect = { pos -> onUpdateGroup(group.copy(nextPrayerPosition = pos)) }
+            )
+        }
+
+        HybridInfoBanner(
+            text = "Overlay & QR otomatis bergeser menghindari Header, Carousel, dan Card Tartil/Tarhim, serta otomatis disembunyikan jika berada di sudut yang sama dengan Card Next Prayer.",
+            accentColor = Color(0xFF38BDF8)
+        )
+    }
+}
+
+private data class GroupTabSpec(
+    val id: String,
+    val label: String,
+    val icon: ImageVector
+)
+
+@Composable
+private fun GroupTabBar(
+    tabs: List<GroupTabSpec>,
+    selectedId: String,
+    isSubLevel: Boolean = false,
+    onSelect: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (isSubLevel) TvSurfaceCanvas else TvSurfaceRow.copy(alpha = 0.7f))
+            .border(1.dp, TvSurfaceBorder, RoundedCornerShape(12.dp))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        tabs.forEach { tab ->
+            val isSelected = tab.id == selectedId
+            val focusRequester = remember { FocusRequester() }
+            var isFocused by remember { mutableStateOf(false) }
+
+            val activeAccent = if (isSubLevel) Color(0xFFC084FC) else TvFocusCyan
+            val bgColor = when {
+                isSelected && isFocused -> activeAccent.copy(alpha = 0.30f)
+                isSelected -> activeAccent.copy(alpha = 0.20f)
+                isFocused -> TvSurfaceRowFocused
+                else -> Color.Transparent
+            }
+            val borderColor = when {
+                isFocused -> TvFocusCyan
+                isSelected -> activeAccent.copy(alpha = 0.85f)
+                else -> Color.Transparent
+            }
+
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(bgColor)
+                    .border(
+                        width = if (isFocused) 2.5.dp else if (isSelected) 1.5.dp else 1.dp,
+                        color = borderColor,
+                        shape = RoundedCornerShape(9.dp)
+                    )
+                    .focusRequester(focusRequester)
+                    .syncHoverToFocus(focusRequester)
+                    .onFocusChanged { isFocused = it.isFocused }
+                    .focusable()
+                    .clickable { onSelect(tab.id) }
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+            ) {
+                Icon(
+                    imageVector = tab.icon,
+                    contentDescription = null,
+                    tint = if (isSelected || isFocused) activeAccent else Color(0xFF94A3B8),
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = tab.label,
+                    color = if (isSelected || isFocused) Color(0xFFF8FAFC) else Color(0xFF94A3B8),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibrarySlidePickChip(
+    orderNumber: Int?,
+    slideName: String,
+    durationSec: Int,
+    badge: String,
+    accent: Color,
+    isDisabledInLibrary: Boolean,
+    onToggle: () -> Unit
+) {
+    val isSelected = orderNumber != null
+    val focusRequester = remember { FocusRequester() }
+    var isFocused by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                if (isSelected) accent.copy(alpha = 0.22f) else TvSurfaceRow.copy(alpha = 0.85f)
+            )
+            .border(
+                width = if (isFocused) 2.5.dp else if (isSelected) 1.5.dp else 1.dp,
+                color = when {
+                    isFocused -> TvFocusCyan
+                    isSelected -> accent
+                    else -> TvSurfaceBorder
+                },
+                shape = RoundedCornerShape(10.dp)
+            )
+            .focusRequester(focusRequester)
+            .syncHoverToFocus(focusRequester)
+            .onFocusChanged { isFocused = it.isFocused }
+            .focusable()
+            .clickable { onToggle() }
+            .padding(horizontal = 11.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (orderNumber != null) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(accent)
+                    .padding(horizontal = 5.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = "#$orderNumber",
+                    color = Color(0xFF04111E),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Black
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(5.dp))
+                .background(accent.copy(alpha = 0.16f))
+                .padding(horizontal = 5.dp, vertical = 1.dp)
+        ) {
+            Text(
+                text = badge,
+                color = accent,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Black
+            )
+        }
+        Text(
+            text = if (isDisabledInLibrary) "$slideName (OFF)" else slideName,
+            color = if (isSelected) Color.White else Color(0xFFCBD5E1),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = "${durationSec}d",
+            color = if (isSelected) Color(0xFF6EE7B7) else Color(0xFF64748B),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.ExtraBold
+        )
+    }
+}
+
 @Composable
 private fun SlideQuickAddChip(
     meta: SlideTypeMeta,
     onClick: () -> Unit
 ) {
+    val focusRequester = remember { FocusRequester() }
     var isFocused by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
@@ -993,9 +2056,11 @@ private fun SlideQuickAddChip(
             )
             .border(
                 width = if (isFocused) 2.5.dp else 1.dp,
-                color = if (isFocused) TvFocusAmber else meta.accent.copy(alpha = 0.38f),
+                color = if (isFocused) TvFocusCyan else meta.accent.copy(alpha = 0.38f),
                 shape = RoundedCornerShape(10.dp)
             )
+            .focusRequester(focusRequester)
+            .syncHoverToFocus(focusRequester)
             .onFocusChanged { isFocused = it.isFocused }
             .focusable()
             .clickable { onClick() }
@@ -1035,21 +2100,17 @@ private fun SlideAccordionItem(
     val palette = LocalJwsTheme.current
     val meta = slideMetaFor(slide.type)
     val displayTitle = remember(slide.title, slide.content, slide.type) {
-        when {
-            slide.type == "text" && slide.title.isBlank() -> slide.content.lineSequence().firstOrNull()?.take(48)?.ifBlank { "Slide Teks Kosong" } ?: "Slide Teks Kosong"
-            slide.title.isNotBlank() -> slide.title
-            else -> meta.label
-        }
+        resolveSlideDisplayName(slide)
     }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(if (isExpanded) palette.bgPrimary else palette.bgPrimary.copy(alpha = 0.82f))
+            .background(if (isExpanded) TvSurfacePane else TvSurfaceRow.copy(alpha = 0.82f))
             .border(
                 width = if (isExpanded) 2.dp else 1.dp,
-                color = if (isExpanded) meta.accent.copy(alpha = 0.8f) else palette.border,
+                color = if (isExpanded) meta.accent.copy(alpha = 0.8f) else TvSurfaceBorder,
                 shape = RoundedCornerShape(14.dp)
             )
     ) {
@@ -1099,7 +2160,7 @@ private fun SlideAccordionItem(
                 ) {
                     Text(
                         text = "#${index + 1}",
-                        color = palette.textSecondary,
+                        color = Color(0xFF94A3B8),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Black
                     )
@@ -1118,7 +2179,7 @@ private fun SlideAccordionItem(
                     }
                     Text(
                         text = displayTitle,
-                        color = if (slide.enabled) palette.textPrimary else palette.textSecondary.copy(alpha = 0.55f),
+                        color = if (slide.enabled) Color(0xFFF8FAFC) else Color(0xFF64748B),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
@@ -1127,9 +2188,9 @@ private fun SlideAccordionItem(
                     )
                 }
                 Text(
-                    text = "Durasi: ${slide.duration} dtk • ${if (slide.enabled) "Aktif" else "Nonaktif"}",
-                    color = palette.textSecondary,
-                    fontSize = 12.sp,
+                    text = "Durasi: ${slide.duration} dtk • ${if (slide.enabled) "Aktif" else "Nonaktif"} • ID: ${slide.id}",
+                    color = Color(0xFF94A3B8),
+                    fontSize = 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1156,7 +2217,9 @@ private fun SlideAccordionItem(
                     isPrimary = isExpanded,
                     onClick = onToggleExpand
                 )
-                HybridButton(label = "", icon = Icons.Default.Delete, isDanger = true, onClick = onDelete)
+                if (!slide.isProtectedSystemSlide()) {
+                    HybridButton(label = "", icon = Icons.Default.Delete, isDanger = true, onClick = onDelete)
+                }
             }
         }
 
@@ -1165,20 +2228,33 @@ private fun SlideAccordionItem(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(palette.bgSecondary.copy(alpha = 0.35f))
-                    .border(1.dp, palette.border.copy(alpha = 0.5f))
+                    .background(TvSurfaceCanvas.copy(alpha = 0.65f))
+                    .border(1.dp, TvSurfaceBorder.copy(alpha = 0.7f))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                HybridNumberStepper(
-                    label = "Durasi Tampil",
-                    value = slide.duration,
-                    min = 4,
-                    max = 120,
-                    unit = "dtk",
-                    onValueChange = { onUpdate(slide.copy(duration = it)) },
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    HybridTextInput(
+                        label = "Nama / Judul Slide",
+                        value = slide.title,
+                        placeholder = meta.label,
+                        onValueChange = { onUpdate(slide.copy(title = it)) },
+                        modifier = Modifier.weight(1.3f)
+                    )
+                    HybridNumberStepper(
+                        label = "Durasi Tampil",
+                        value = slide.duration,
+                        min = 4,
+                        max = 120,
+                        unit = "dtk",
+                        onValueChange = { onUpdate(slide.copy(duration = it)) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
 
                 when (slide.type) {
                     "welcome" -> {
@@ -1306,14 +2382,14 @@ private fun TextSlideContentEditor(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(palette.bgPrimary.copy(alpha = 0.85f))
-                .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+                .background(TvSurfacePane)
+                .border(1.dp, TvSurfaceBorder, RoundedCornerShape(12.dp))
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
                 text = "FORMAT & GAYA TEKS",
-                color = palette.textSecondary,
+                color = Color(0xFF94A3B8),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -1363,7 +2439,7 @@ private fun TextSlideContentEditor(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Ukuran:", color = palette.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Ukuran:", color = Color(0xFF94A3B8), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     FONT_SIZE_PRESETS.forEach { (key, lbl) ->
                         HybridButton(
                             label = lbl,
@@ -1377,9 +2453,10 @@ private fun TextSlideContentEditor(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Warna:", color = palette.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Warna:", color = Color(0xFF94A3B8), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     TEXT_COLOR_PRESETS.forEach { (hex, color) ->
                         val isPicked = style.fontColor.equals(hex, ignoreCase = true)
+                        val focusRequester = remember { FocusRequester() }
                         var focused by remember { mutableStateOf(false) }
                         Box(
                             modifier = Modifier
@@ -1388,9 +2465,11 @@ private fun TextSlideContentEditor(
                                 .background(color)
                                 .border(
                                     width = if (focused) 3.dp else if (isPicked) 2.5.dp else 1.dp,
-                                    color = if (focused) TvFocusAmber else if (isPicked) Color.White else Color.Black.copy(alpha = 0.4f),
+                                    color = if (focused) TvFocusCyan else if (isPicked) Color.White else Color.Black.copy(alpha = 0.4f),
                                     shape = CircleShape
                                 )
+                                .focusRequester(focusRequester)
+                                .syncHoverToFocus(focusRequester)
                                 .onFocusChanged { focused = it.isFocused }
                                 .focusable()
                                 .clickable { updateStyle { it.copy(fontColor = hex) } },
@@ -1415,13 +2494,13 @@ private fun TextSlideContentEditor(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
                 .background(Color(0xFF060D1C))
-                .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+                .border(1.dp, TvSurfaceBorder, RoundedCornerShape(12.dp))
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
                 text = "PRATINJAU TAMPILAN SLIDE",
-                color = palette.textSecondary,
+                color = Color(0xFF94A3B8),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 1.sp
@@ -1456,6 +2535,7 @@ private fun SlideModeToggleChip(
     accent: Color,
     onToggle: () -> Unit
 ) {
+    val focusRequester = remember { FocusRequester() }
     var isFocused by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
@@ -1466,12 +2546,14 @@ private fun SlideModeToggleChip(
             .border(
                 width = if (isFocused) 2.5.dp else 1.dp,
                 color = when {
-                    isFocused -> TvFocusAmber
+                    isFocused -> TvFocusCyan
                     checked -> accent
                     else -> Color(0xFF475569)
                 },
                 shape = RoundedCornerShape(10.dp)
             )
+            .focusRequester(focusRequester)
+            .syncHoverToFocus(focusRequester)
             .onFocusChanged { isFocused = it.isFocused }
             .focusable()
             .clickable { onToggle() }

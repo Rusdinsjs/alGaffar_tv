@@ -81,9 +81,6 @@ enum class AppState(val serialName: String, val displayLabel: String) {
     @SerialName("info_qurban")
     INFO_QURBAN("info_qurban", "Informasi Qurban"),
 
-    @SerialName("info_qurban_standby")
-    INFO_QURBAN_STANDBY("info_qurban_standby", "Standby Informasi Qurban"),
-
     @SerialName("live")
     LIVE("live", "Live Streaming"),
 
@@ -99,8 +96,7 @@ enum class AppState(val serialName: String, val displayLabel: String) {
     val isFullScreen: Boolean
         get() = this != STANDBY &&
             this != IDUL_FITRI_STANDBY &&
-            this != IDUL_ADHA_STANDBY &&
-            this != INFO_QURBAN_STANDBY
+            this != IDUL_ADHA_STANDBY
 
     val isQuietPrayerExecution: Boolean
         get() = this == PELAKSANAAN_SHOLAT ||

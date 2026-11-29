@@ -2,6 +2,7 @@ package id.algaffar.jwstv.ui.settings
 
 import android.content.Context
 import android.os.Environment
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,9 +48,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -60,8 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import id.algaffar.jwstv.ui.theme.LocalJwsTheme
 import java.io.File
 import java.util.Locale
@@ -159,7 +161,7 @@ fun discoverTvStorageRoots(context: Context, assetsRootDir: File?): List<Storage
  * Built-in D-Pad & Touch File Explorer Overlay for Android TV / STB / Tablet.
  * Prevents "Tidak ada aplikasi yang dapat menangani tindakan ini" on devices lacking DocumentsUI.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun TvFilePickerDialog(
     request: TvFilePickerRequest,
@@ -218,27 +220,32 @@ fun TvFilePickerDialog(
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Box(
+    // Rendered as an in-canvas overlay (NOT a platform Dialog window) so it inherits the
+    // Responsive1080pCanvas scaling and stays proportional with the rest of the Settings UI
+    // on 720p / 1080p / 4K screens. A separate Dialog window escapes the canvas graphicsLayer
+    // scale, which made fonts & panels appear oversized on STBs rendering below 1920x1080.
+    BackHandler(enabled = true) { onDismiss() }
+
+    Box(
             modifier = Modifier
                 .fillMaxSize()
+                .zIndex(100f)
                 .background(Color.Black.copy(alpha = 0.85f))
                 .pointerInput(Unit) { detectTapGestures { onDismiss() } },
             contentAlignment = Alignment.Center
         ) {
             Column(
                 modifier = Modifier
-                    .size(width = 1360.dp, height = 880.dp)
-                    .clip(RoundedCornerShape(24.dp))
+                    .size(width = 1280.dp, height = 820.dp)
+                    .clip(RoundedCornerShape(20.dp))
                     .background(palette.bgPrimary)
-                    .border(2.dp, palette.accent, RoundedCornerShape(24.dp))
+                    .border(2.dp, palette.accent, RoundedCornerShape(20.dp))
                     .pointerInput(Unit) { detectTapGestures { } }
+                    // Trap D-Pad focus inside the picker (replaces the Dialog window focus isolation)
+                    .focusProperties { exit = { FocusRequester.Cancel } }
                     .focusGroup()
-                    .padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
             // Header Row
             Row(
@@ -255,19 +262,19 @@ fun TvFilePickerDialog(
                         imageVector = Icons.Default.FolderOpen,
                         contentDescription = null,
                         tint = TvFocusAmber,
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(28.dp)
                     )
                     Column {
                         Text(
                             text = request.title,
                             color = palette.textPrimary,
-                            fontSize = 22.sp,
+                            fontSize = 18.sp,
                             fontWeight = FontWeight.Black
                         )
                         Text(
                             text = request.subtitle,
                             color = palette.textSecondary,
-                            fontSize = 13.sp
+                            fontSize = 12.sp
                         )
                     }
                 }
@@ -344,7 +351,7 @@ fun TvFilePickerDialog(
                 Text(
                     text = "Lokasi: ${currentDir.absolutePath}",
                     color = palette.accent,
-                    fontSize = 14.sp,
+                    fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -354,7 +361,7 @@ fun TvFilePickerDialog(
                 Text(
                     text = "${entries.size} item",
                     color = palette.textSecondary,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 if (request.pickDirectoryMode && request.onDirectorySelected != null) {
@@ -393,19 +400,19 @@ fun TvFilePickerDialog(
                                 "Tidak ada file (${request.allowedExtensions.joinToString(", ") { ".$it" }}) di folder ini."
                             },
                             color = palette.textPrimary,
-                            fontSize = 17.sp,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = "Colokkan Flashdisk USB lalu klik 'Refresh USB', atau unggah file langsung dari HP/PC melalui Remote Control PWA di bawah.",
                             color = palette.textSecondary,
-                            fontSize = 14.sp
+                            fontSize = 12.sp
                         )
                     }
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         itemsIndexed(entries, key = { _, f -> f.absolutePath }) { idx, file ->
                             TvFileRowItem(
@@ -440,7 +447,6 @@ fun TvFilePickerDialog(
             )
             }
         }
-    }
 }
 
 @Composable
@@ -499,21 +505,21 @@ private fun TvFileRowItem(
             .onFocusChanged { isFocused = it.isFocused }
             .focusable()
             .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = iconColor,
-            modifier = Modifier.size(28.dp)
+            modifier = Modifier.size(22.dp)
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = file.name,
                 color = if (isFocused) Color.White else palette.textPrimary,
-                fontSize = 16.sp,
+                fontSize = 14.sp,
                 fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -521,14 +527,14 @@ private fun TvFileRowItem(
             Text(
                 text = sizeLabel,
                 color = palette.textSecondary,
-                fontSize = 12.sp
+                fontSize = 11.sp
             )
         }
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = if (file.isDirectory) "BUKA ›" else "PILIH ✓",
             color = if (isFocused) TvFocusAmber else palette.accent,
-            fontSize = 13.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.ExtraBold
         )
     }

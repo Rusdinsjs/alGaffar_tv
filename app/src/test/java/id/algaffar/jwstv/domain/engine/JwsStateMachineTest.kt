@@ -5,7 +5,9 @@ import id.algaffar.jwstv.data.logging.LogLevel
 import id.algaffar.jwstv.data.repository.SettingsRepository
 import id.algaffar.jwstv.domain.model.AppState
 import id.algaffar.jwstv.domain.model.AppStateSettings
+import id.algaffar.jwstv.domain.model.IdulAdhaSettings
 import id.algaffar.jwstv.domain.model.IdulFitriSettings
+import id.algaffar.jwstv.domain.model.InfoQurbanSettings
 import id.algaffar.jwstv.domain.model.JumatPetugasRecord
 import id.algaffar.jwstv.domain.model.LiveSettings
 import id.algaffar.jwstv.domain.model.MediaDisplaySettings
@@ -226,6 +228,58 @@ class JwsStateMachineTest {
     }
 
     @Test
+    fun `Idul Adha timeSlot alternates IDUL_ADHA and IDUL_ADHA_STANDBY then transitions to Sholat and Khutbah Idul Adha`() {
+        val settings = AppStateSettings(
+            idulAdha = IdulAdhaSettings(
+                enabled = true,
+                timeSlots = listOf(TimeSlot(id = "1", startTime = "06:00", endTime = "07:00", enabled = true)),
+                fullscreenDuration = 25,
+                standbyDuration = 35,
+                sholatDuration = 40,
+                khutbahDuration = 20
+            )
+        )
+        val at0600_10 = ZonedDateTime.of(2026, 5, 27, 6, 0, 10, 0, makassarZone)
+        assertEquals(AppState.IDUL_ADHA, stateMachine.evaluateTick(at0600_10, settings).state)
+
+        val at0600_30 = ZonedDateTime.of(2026, 5, 27, 6, 0, 30, 0, makassarZone)
+        assertEquals(AppState.IDUL_ADHA_STANDBY, stateMachine.evaluateTick(at0600_30, settings).state)
+
+        val at0715 = ZonedDateTime.of(2026, 5, 27, 7, 15, 0, 0, makassarZone)
+        assertEquals(AppState.SHOLAT_IDUL_ADHA, stateMachine.evaluateTick(at0715, settings).state)
+
+        val at0745 = ZonedDateTime.of(2026, 5, 27, 7, 45, 0, 0, makassarZone)
+        assertEquals(AppState.KHUTBAH_IDUL_ADHA, stateMachine.evaluateTick(at0745, settings).state)
+    }
+
+    @Test
+    fun `Info Qurban alternates INFO_QURBAN and STANDBY within slot and yields to 5-time prayers`() {
+        val settings = AppStateSettings(
+            infoQurban = InfoQurbanSettings(
+                enabled = true,
+                timeSlots = listOf(TimeSlot(id = "1", startTime = "08:00", endTime = "14:00", enabled = true)),
+                fullscreenDuration = 20,
+                standbyDuration = 40
+            )
+        )
+        // Daytime idle inside Info Qurban slot: 08:00:05 -> INFO_QURBAN, 08:00:30 -> STANDBY
+        val at0800_05 = ZonedDateTime.of(2026, 5, 20, 8, 0, 5, 0, makassarZone)
+        val schedule = prayerCalculator.calculateSchedule(at0800_05, settings.prayerSettings)
+        assertEquals(AppState.INFO_QURBAN, stateMachine.evaluateTick(at0800_05, settings, schedule).state)
+
+        val at0800_30 = ZonedDateTime.of(2026, 5, 20, 8, 0, 30, 0, makassarZone)
+        assertEquals(AppState.STANDBY, stateMachine.evaluateTick(at0800_30, settings, schedule).state)
+
+        // During Dhuhr Adzan inside the same 08:00-14:00 slot -> 5-time prayer takes priority over Info Qurban
+        val dhuhrAdzan = schedule.timeFor(PrayerId.DHUHR).plusSeconds(15)
+        assertEquals(AppState.ADZAN, stateMachine.evaluateTick(dhuhrAdzan, settings, schedule).state)
+
+        // After 14:00 slot ends -> normal STANDBY (never enters Sholat/Khutbah Ied)
+        val at1405 = ZonedDateTime.of(2026, 5, 20, 14, 5, 0, 0, makassarZone)
+        assertEquals(AppState.STANDBY, stateMachine.evaluateTick(at1405, settings, schedule).state)
+    }
+
+    @Test
     fun `Overnight ScreenSaver schedule activates at 23_00 and 02_00 and exits at 03_01`() {
         val settings = AppStateSettings(
             screensaver = ScreenSaverSettings(
@@ -333,5 +387,57 @@ class JwsStateMachineTest {
         // At -4 minutes before Asr -> TARHIM
         val tick4mBefore = stateMachine.evaluateTick(asrTime.minusMinutes(4), settings, schedule)
         assertEquals(AppState.TARHIM, tick4mBefore.state)
+    }
+
+    @Test
+    fun `Overnight holiday TimeSlot remains active after midnight before endTime`() {
+        val settings = AppStateSettings(
+            idulFitri = IdulFitriSettings(
+                enabled = true,
+                timeSlots = listOf(TimeSlot(id = "takbiran", startTime = "22:00", endTime = "04:00", enabled = true)),
+                fullscreenDuration = 30,
+                standbyDuration = 30,
+                sholatDuration = 45,
+                khutbahDuration = 30
+            )
+        )
+        // Before midnight at 23:00:10 -> active (IDUL_FITRI)
+        val at2300 = ZonedDateTime.of(2026, 3, 19, 23, 0, 10, 0, makassarZone)
+        assertEquals(AppState.IDUL_FITRI, stateMachine.evaluateTick(at2300, settings).state)
+
+        // After midnight at 01:30:10 -> must still be active (IDUL_FITRI), not dropped to STANDBY
+        val at0130 = ZonedDateTime.of(2026, 3, 20, 1, 30, 10, 0, makassarZone)
+        assertEquals(AppState.IDUL_FITRI, stateMachine.evaluateTick(at0130, settings).state)
+
+        // At 01:30:40 -> alternates to IDUL_FITRI_STANDBY
+        val at0130_40 = ZonedDateTime.of(2026, 3, 20, 1, 30, 40, 0, makassarZone)
+        assertEquals(AppState.IDUL_FITRI_STANDBY, stateMachine.evaluateTick(at0130_40, settings).state)
+    }
+
+    @Test
+    fun `Scheduled Live triggered after Isha remains active after crossing midnight`() {
+        val base = AppStateSettings()
+        val settings = base.copy(
+            live = LiveSettings(
+                enabled = true,
+                source = "makkah",
+                schedules = listOf(
+                    id.algaffar.jwstv.domain.model.LiveScheduleTrigger(
+                        id = "late-night-live",
+                        prayerId = "isha",
+                        referencePoint = "sholat",
+                        startOffsetMinutes = 240, // ~4 hours after Isha sholat ends (~23:45)
+                        durationMinutes = 90,     // runs until ~01:15 next day
+                        enabled = true
+                    )
+                )
+            )
+        )
+        val afterMidnight = ZonedDateTime.of(2026, 3, 11, 0, 30, 0, 0, makassarZone)
+        val schedule = prayerCalculator.calculateSchedule(afterMidnight, settings.prayerSettings)
+        val tick = stateMachine.evaluateTick(afterMidnight, settings, schedule)
+        assertEquals(AppState.LIVE, tick.state)
+        assertEquals(PrayerId.ISHA, tick.activePrayerId)
+        assertTrue(tick.countdownSeconds > 0L)
     }
 }

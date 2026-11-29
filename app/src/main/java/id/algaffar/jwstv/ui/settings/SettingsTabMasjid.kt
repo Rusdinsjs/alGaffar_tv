@@ -58,6 +58,7 @@ fun BrandSettingsTab(
     actions: SettingsActions
 ) {
     val palette = LocalJwsTheme.current
+    val confirmDelete = rememberDeleteConfirm(actions)
     val brand = settings.brand
     val resolvedLogo: Any? = remember(brand.logo, actions.assetsRootDir) {
         if (brand.logo.isBlank()) null
@@ -189,7 +190,13 @@ fun BrandSettingsTab(
                                 icon = Icons.Default.Delete,
                                 isDanger = true,
                                 onClick = {
-                                    actions.onUpdateSettings { it.copy(brand = it.brand.copy(logo = "")) }
+                                    confirmDelete(
+                                        itemLabel = "logo masjid",
+                                        title = "Hapus Logo Masjid?",
+                                        message = "Yakin ingin menghapus logo masjid kustom? Layar TV akan kembali menggunakan ikon default."
+                                    ) {
+                                        actions.onUpdateSettings { it.copy(brand = it.brand.copy(logo = "")) }
+                                    }
                                 }
                             )
                         }
@@ -413,6 +420,7 @@ fun OnlineFinanceSettingsTab(
                         val base = AppEndpoints.FINANCE_VIEWER_BASE_URL.trimEnd('/')
                         val generated = "$base/?data=$dataUrl&nama=$nama&rek=$rek&an=$an"
                         actions.onUpdateSettings { it.copy(onlineFinance = it.onlineFinance.copy(reportUrl = generated)) }
+                        actions.onPostStatusMessage("✅ URL Laporan Detail Keuangan Online berhasil dibuat.")
                     }
                 )
             }
@@ -482,23 +490,14 @@ fun OnlineFinanceSettingsTab(
                 onValueChange = { v -> actions.onUpdateSettings { it.copy(onlineFinance = it.onlineFinance.copy(reportUrl = v)) } }
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                HybridNumberStepper(
-                    label = "Interval Refresh Data",
-                    value = fin.refreshIntervalMinutes,
-                    min = 1,
-                    max = 120,
-                    unit = "menit",
-                    onValueChange = { v -> actions.onUpdateSettings { it.copy(onlineFinance = it.onlineFinance.copy(refreshIntervalMinutes = v)) } },
-                    modifier = Modifier.weight(1f)
-                )
-                HybridToggleRow(
-                    label = "Tampilkan di Slide Utama",
-                    checked = fin.showInMainSlide,
-                    onCheckedChange = { v -> actions.onUpdateSettings { it.copy(onlineFinance = it.onlineFinance.copy(showInMainSlide = v)) } },
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            HybridNumberStepper(
+                label = "Interval Refresh Data",
+                value = fin.refreshIntervalMinutes,
+                min = 1,
+                max = 120,
+                unit = "menit",
+                onValueChange = { v -> actions.onUpdateSettings { it.copy(onlineFinance = it.onlineFinance.copy(refreshIntervalMinutes = v)) } }
+            )
         }
 
         if (qrBmp != null) {

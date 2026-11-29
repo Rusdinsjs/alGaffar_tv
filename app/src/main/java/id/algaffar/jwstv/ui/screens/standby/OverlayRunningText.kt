@@ -61,6 +61,7 @@ import id.algaffar.jwstv.domain.model.FloatingOverlayItem
 import id.algaffar.jwstv.domain.model.MasjidQrSettings
 import id.algaffar.jwstv.domain.model.OnlineFinanceSettings
 import id.algaffar.jwstv.domain.model.SlideshowGroup
+import id.algaffar.jwstv.domain.model.SlideshowOverlaySettings
 import id.algaffar.jwstv.ui.settings.ResolvedMediaPreview
 import id.algaffar.jwstv.ui.settings.resolveMediaPreview
 import id.algaffar.jwstv.ui.theme.LocalJwsTheme
@@ -281,44 +282,54 @@ fun FloatingRotatingQrCard(
     groupTurnKey: Any,
     visible: Boolean,
     isFullscreen: Boolean = false,
+    allowedQrIds: List<String>? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalJwsTheme.current
     val isPerformanceMode = LocalPerformanceMode.current
 
-    val cards = remember(masjidQr, onlineFinance, brandName) {
+    val cards = remember(masjidQr, onlineFinance, brandName, allowedQrIds) {
+        fun buildInfaqCard(): RotatingQrCardModel {
+            val bankSummary = listOf(masjidQr.bankName, masjidQr.nomorRekening)
+                .filter { it.isNotBlank() }
+                .joinToString(" • ")
+            return RotatingQrCardModel(
+                id = SlideshowOverlaySettings.QR_CONTENT_INFAQ,
+                badgeTitle = "QR INFAQ MASJID",
+                label = masjidQr.label.ifBlank { "Infaq & Sedekah Digital" },
+                subtitle = bankSummary.ifBlank { "Scan QRIS / E-Wallet" },
+                qrPayload = masjidQr.link.ifBlank { "https://masjidalgaffar.id/infaq" },
+                customQrImage = masjidQr.customQrImage,
+                isFinance = false
+            )
+        }
+
+        fun buildFinanceCard(): RotatingQrCardModel {
+            val financePayload = onlineFinance.reportUrl.ifBlank { onlineFinance.sheetUrl }
+                .ifBlank { masjidQr.link }
+                .ifBlank { "https://masjidalgaffar.id/keuangan" }
+            return RotatingQrCardModel(
+                id = SlideshowOverlaySettings.QR_CONTENT_FINANCE,
+                badgeTitle = "QR KAS ONLINE",
+                label = onlineFinance.qrLabel.ifBlank { "Laporan Keuangan Online" },
+                subtitle = "Scan untuk mutasi kas ${brandName.ifBlank { "Masjid" }}",
+                qrPayload = financePayload,
+                customQrImage = "",
+                isFinance = true
+            )
+        }
+
         buildList {
-            if (masjidQr.enabled && masjidQr.showFloatingOnMain) {
-                val bankSummary = listOf(masjidQr.bankName, masjidQr.nomorRekening)
-                    .filter { it.isNotBlank() }
-                    .joinToString(" • ")
-                add(
-                    RotatingQrCardModel(
-                        id = "qr_infaq",
-                        badgeTitle = "QR INFAQ MASJID",
-                        label = masjidQr.label.ifBlank { "Infaq & Sedekah Digital" },
-                        subtitle = bankSummary.ifBlank { "Scan QRIS / E-Wallet" },
-                        qrPayload = masjidQr.link.ifBlank { "https://masjidalgaffar.id/infaq" },
-                        customQrImage = masjidQr.customQrImage,
-                        isFinance = false
-                    )
-                )
-            }
-            if (onlineFinance.enabled && onlineFinance.showFloatingOnMain) {
-                val financePayload = onlineFinance.reportUrl.ifBlank { onlineFinance.sheetUrl }
-                    .ifBlank { masjidQr.link }
-                    .ifBlank { "https://masjidalgaffar.id/keuangan" }
-                add(
-                    RotatingQrCardModel(
-                        id = "qr_kas_online",
-                        badgeTitle = "QR KAS ONLINE",
-                        label = onlineFinance.qrLabel.ifBlank { "Laporan Keuangan Online" },
-                        subtitle = "Scan untuk mutasi kas ${brandName.ifBlank { "Masjid" }}",
-                        qrPayload = financePayload,
-                        customQrImage = "",
-                        isFinance = true
-                    )
-                )
+            if (allowedQrIds != null) {
+                for (qrId in allowedQrIds.distinct()) {
+                    when (qrId) {
+                        SlideshowOverlaySettings.QR_CONTENT_INFAQ -> if (masjidQr.enabled) add(buildInfaqCard())
+                        SlideshowOverlaySettings.QR_CONTENT_FINANCE -> if (onlineFinance.enabled) add(buildFinanceCard())
+                    }
+                }
+            } else {
+                if (masjidQr.enabled && masjidQr.showFloatingOnMain) add(buildInfaqCard())
+                if (onlineFinance.enabled && onlineFinance.showFloatingOnMain) add(buildFinanceCard())
             }
         }
     }

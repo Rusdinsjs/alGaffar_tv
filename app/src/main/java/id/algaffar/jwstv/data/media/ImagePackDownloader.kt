@@ -385,6 +385,7 @@ class ImagePackDownloader(
                         id = "${idPrefix}${idx + 1}",
                         title = asset.title.ifBlank { "Poster ${result.packTitle} #${idx + 1}" },
                         type = "image",
+                        source = SlideItem.SOURCE_UPLOAD,
                         imageUrl = asset.relativePath,
                         duration = asset.duration.coerceIn(4, 120),
                         enabled = true,
@@ -393,13 +394,26 @@ class ImagePackDownloader(
                     )
                 }
 
+                val packIds = packSlideItems.map { it.id }
+                val baseLibrary = (SlideItem.defaultSystemSlides() + prev.slides + prev.slideGroups.flatMap { it.slides })
+                    .filterNot { it.id.startsWith(idPrefix) }
+                    .associateByTo(LinkedHashMap()) { it.id }
+                for (item in packSlideItems) {
+                    baseLibrary[item.id] = item
+                }
+                updatedSlides = baseLibrary.values.toList()
+
                 if (updatedGroups.isEmpty()) {
+                    val allIds = SlideItem.defaultSystemSlides().map { it.id } + packIds
                     updatedGroups = listOf(
                         SlideshowGroup(
                             id = "group-default-1",
                             name = "Group 1",
                             enabled = true,
-                            slides = SlideItem.defaultSystemSlides() + packSlideItems,
+                            slideIds = allIds,
+                            slides = allIds.mapNotNull { baseLibrary[it] },
+                            displayArea = id.algaffar.jwstv.domain.model.SlideshowDisplayArea.BOTH.key,
+                            targetStates = id.algaffar.jwstv.domain.model.SlideshowTargetState.allKeys,
                             overlayPosition = SlideshowGroup.POS_BOTTOM_LEFT,
                             showQrCard = true,
                             showInMain = true,
@@ -410,15 +424,16 @@ class ImagePackDownloader(
                     // Replace previous slides belonging to the same pack ID in-place (idempotent)
                     // while preserving all manually added mosque slides.
                     updatedGroups = updatedGroups.mapIndexed { idx, grp ->
-                        val cleaned = grp.slides.filterNot { it.id.startsWith(idPrefix) }
-                        if (idx == 0) {
-                            grp.copy(slides = cleaned + packSlideItems)
-                        } else {
-                            grp.copy(slides = cleaned)
-                        }
+                        val cleanedIds = (grp.slideIds + grp.slides.map { it.id })
+                            .filter { it.isNotBlank() && !it.startsWith(idPrefix) }
+                            .distinct()
+                        val nextIds = if (idx == 0) cleanedIds + packIds else cleanedIds
+                        grp.copy(
+                            slideIds = nextIds,
+                            slides = nextIds.mapNotNull { baseLibrary[it] }
+                        )
                     }
                 }
-                updatedSlides = updatedGroups.flatMap { it.slides }
             }
 
             return prev.copy(

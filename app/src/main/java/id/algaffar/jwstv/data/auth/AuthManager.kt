@@ -263,6 +263,7 @@ object AuthManager {
         "audio",
         "customAudio",
         "state",
+        "screensaver",
         "switches",
         "network",
         "backup",

@@ -67,65 +67,143 @@ object BackupRestoreManager {
         }
     }
 
+    private const val MAX_SETTINGS_JSON_BYTES = 2L * 1024L * 1024L      // 2 MB
+    private const val MAX_TOTAL_EXTRACTED_BYTES = 500L * 1024L * 1024L  // 500 MB
+    private const val MAX_EXTRACTED_FILES = 1_000
+
     suspend fun restoreFromBackupZip(
         inputStream: InputStream,
         settingsRepository: SettingsRepository,
-        assetsRootDir: File
-    ): Result<BackupRestoreSummary> {
-        return runCatching {
+        assetsRootDir: File,
+        maxSettingsBytes: Long = MAX_SETTINGS_JSON_BYTES,
+        maxTotalBytes: Long = MAX_TOTAL_EXTRACTED_BYTES,
+        maxFiles: Int = MAX_EXTRACTED_FILES
+    ): Result<BackupRestoreSummary> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
             assetsRootDir.mkdirs()
-            val canonicalAssetsRoot = assetsRootDir.canonicalPath + File.separator
+            val stagingDir = File(
+                assetsRootDir.parentFile ?: assetsRootDir,
+                ".jws_restore_staging_${System.currentTimeMillis()}"
+            )
+            stagingDir.mkdirs()
 
-            var rawSettingsJson: String? = null
-            var extractedCount = 0
+            try {
+                val canonicalStagingRoot = stagingDir.canonicalPath + File.separator
+                var rawSettingsJson: String? = null
+                var extractedCount = 0
+                var totalExtractedBytes = 0L
 
-            ZipInputStream(inputStream.buffered()).use { zis ->
-                var entry: ZipEntry? = zis.nextEntry
-                while (entry != null) {
-                    val entryName = entry.name.replace('\\', '/').trimStart('/')
-                    if (!entry.isDirectory && entryName.isNotBlank()) {
-                        val baseName = entryName.substringAfterLast('/')
+                ZipInputStream(inputStream.buffered()).use { zis ->
+                    var entry: ZipEntry? = zis.nextEntry
+                    while (entry != null) {
+                        val entryName = entry.name.replace('\\', '/').trimStart('/')
+                        if (!entry.isDirectory && entryName.isNotBlank()) {
+                            val baseName = entryName.substringAfterLast('/')
 
-                        if (baseName.lowercase() in SETTINGS_JSON_FILENAMES && rawSettingsJson == null) {
-                            val baos = ByteArrayOutputStream()
-                            zis.copyTo(baos)
-                            rawSettingsJson = baos.toString(Charsets.UTF_8.name())
-                        } else {
-                            val assetRelativePath = extractAssetRelativePath(entryName)
-                            if (assetRelativePath != null) {
-                                val destFile = File(assetsRootDir, assetRelativePath)
-                                val canonicalDest = destFile.canonicalPath
-                                // Zip-Slip security guard
-                                if (!canonicalDest.startsWith(canonicalAssetsRoot)) {
-                                    throw SecurityException("Invalid ZIP entry path traversal: $entryName")
+                            if (baseName.lowercase() in SETTINGS_JSON_FILENAMES && rawSettingsJson == null) {
+                                val baos = ByteArrayOutputStream()
+                                val copied = copyBounded(
+                                    input = zis,
+                                    output = baos,
+                                    maxEntryBytes = maxSettingsBytes,
+                                    remainingTotalBytes = maxTotalBytes - totalExtractedBytes
+                                )
+                                totalExtractedBytes += copied
+                                rawSettingsJson = baos.toString(Charsets.UTF_8.name())
+                            } else {
+                                val assetRelativePath = extractAssetRelativePath(entryName)
+                                if (assetRelativePath != null) {
+                                    extractedCount++
+                                    if (extractedCount > maxFiles) {
+                                        throw SecurityException(
+                                            "ZIP melebihi batas maksimal $maxFiles file aset."
+                                        )
+                                    }
+                                    val destFile = File(stagingDir, assetRelativePath)
+                                    val canonicalDest = destFile.canonicalPath
+                                    // Zip-Slip security guard
+                                    if (!canonicalDest.startsWith(canonicalStagingRoot)) {
+                                        throw SecurityException("Invalid ZIP entry path traversal: $entryName")
+                                    }
+                                    destFile.parentFile?.mkdirs()
+                                    FileOutputStream(destFile).use { fos ->
+                                        val copied = copyBounded(
+                                            input = zis,
+                                            output = fos,
+                                            maxEntryBytes = maxTotalBytes,
+                                            remainingTotalBytes = maxTotalBytes - totalExtractedBytes
+                                        )
+                                        totalExtractedBytes += copied
+                                        fos.flush()
+                                    }
                                 }
-                                destFile.parentFile?.mkdirs()
-                                FileOutputStream(destFile).use { fos ->
-                                    zis.copyTo(fos)
-                                }
-                                extractedCount++
                             }
                         }
+                        zis.closeEntry()
+                        entry = zis.nextEntry
                     }
-                    zis.closeEntry()
-                    entry = zis.nextEntry
                 }
-            }
 
-            var restoredSettings: AppStateSettings = settingsRepository.currentSettings
-            var settingsRestored = false
-            val jsonToImport = rawSettingsJson
-            if (!jsonToImport.isNullOrBlank()) {
-                restoredSettings = settingsRepository.importBackupJson(jsonToImport).getOrThrow()
-                settingsRestored = true
-            }
+                // Validate & import settings.json BEFORE committing staged assets to live assetsRootDir
+                var restoredSettings: AppStateSettings = settingsRepository.currentSettings
+                var settingsRestored = false
+                val jsonToImport = rawSettingsJson
+                if (!jsonToImport.isNullOrBlank()) {
+                    restoredSettings = settingsRepository.importBackupJson(jsonToImport).getOrThrow()
+                    settingsRestored = true
+                }
 
-            BackupRestoreSummary(
-                settingsRestored = settingsRestored,
-                extractedAssetFilesCount = extractedCount,
-                restoredMosqueName = restoredSettings.brand.name
-            )
+                // Commit staged assets atomically into live assetsRootDir
+                val canonicalAssetsRoot = assetsRootDir.canonicalPath + File.separator
+                stagingDir.walkTopDown()
+                    .filter { it.isFile }
+                    .forEach { stagedFile ->
+                        val rel = stagedFile.relativeTo(stagingDir).invariantSeparatorsPath
+                        val liveTarget = File(assetsRootDir, rel)
+                        if (!liveTarget.canonicalPath.startsWith(canonicalAssetsRoot)) {
+                            throw SecurityException("Invalid staged asset target path: $rel")
+                        }
+                        liveTarget.parentFile?.mkdirs()
+                        val tmpTarget = File(liveTarget.parentFile, "${liveTarget.name}.tmp")
+                        stagedFile.copyTo(tmpTarget, overwrite = true)
+                        if (liveTarget.exists()) liveTarget.delete()
+                        if (!tmpTarget.renameTo(liveTarget)) {
+                            tmpTarget.copyTo(liveTarget, overwrite = true)
+                            tmpTarget.delete()
+                        }
+                    }
+
+                BackupRestoreSummary(
+                    settingsRestored = settingsRestored,
+                    extractedAssetFilesCount = extractedCount,
+                    restoredMosqueName = restoredSettings.brand.name
+                )
+            } finally {
+                runCatching { stagingDir.deleteRecursively() }
+            }
         }
+    }
+
+    private fun copyBounded(
+        input: InputStream,
+        output: OutputStream,
+        maxEntryBytes: Long,
+        remainingTotalBytes: Long
+    ): Long {
+        val limit = minOf(maxEntryBytes, remainingTotalBytes).coerceAtLeast(0L)
+        val buffer = ByteArray(16 * 1024)
+        var written = 0L
+        var read: Int
+        while (input.read(buffer).also { read = it } != -1) {
+            written += read
+            if (written > limit) {
+                throw SecurityException(
+                    "Ukuran dekompresi arsip ZIP melebihi batas keamanan (potensi Zip Bomb)."
+                )
+            }
+            output.write(buffer, 0, read)
+        }
+        return written
     }
 
     /**

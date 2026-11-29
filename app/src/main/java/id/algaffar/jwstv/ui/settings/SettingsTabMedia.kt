@@ -44,7 +44,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.annotation.DrawableRes
+import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import id.algaffar.jwstv.R
 import id.algaffar.jwstv.domain.model.AppStateSettings
 import id.algaffar.jwstv.ui.theme.LocalJwsTheme
 import java.io.File
@@ -101,6 +105,7 @@ internal fun MediaPreviewImageBox(
     assetsRootDir: File?,
     contentDescription: String,
     emptyLabel: String = "BELUM ADA",
+    @DrawableRes defaultDrawableRes: Int? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalJwsTheme.current
@@ -112,7 +117,11 @@ internal fun MediaPreviewImageBox(
             .background(Color(0xFF090F1E))
             .border(
                 width = 1.dp,
-                color = if (resolved != null) Color(0xFF10B981).copy(alpha = 0.65f) else palette.border,
+                color = when {
+                    resolved != null -> Color(0xFF10B981).copy(alpha = 0.65f)
+                    defaultDrawableRes != null -> Color(0xFF3B82F6).copy(alpha = 0.65f)
+                    else -> palette.border
+                },
                 shape = RoundedCornerShape(12.dp)
             ),
         contentAlignment = Alignment.Center
@@ -135,37 +144,61 @@ internal fun MediaPreviewImageBox(
                 )
             }
             null -> {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Image,
-                        contentDescription = null,
-                        tint = palette.textSecondary.copy(alpha = 0.45f),
-                        modifier = Modifier.size(28.dp)
+                if (defaultDrawableRes != null) {
+                    val context = LocalContext.current
+                    val defaultModel = remember(defaultDrawableRes, context) {
+                        ImageRequest.Builder(context)
+                            .data(defaultDrawableRes)
+                            .allowRgb565(true)
+                            .build()
+                    }
+                    AsyncImage(
+                        model = defaultModel,
+                        contentDescription = contentDescription,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
                     )
-                    Text(
-                        text = emptyLabel,
-                        color = palette.textSecondary.copy(alpha = 0.6f),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.8.sp
-                    )
+                } else {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Image,
+                            contentDescription = null,
+                            tint = palette.textSecondary.copy(alpha = 0.45f),
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Text(
+                            text = emptyLabel,
+                            color = palette.textSecondary.copy(alpha = 0.6f),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.8.sp
+                        )
+                    }
                 }
             }
         }
 
         // Availability Status Pill on Top-Right
-        if (resolved != null) {
+        if (resolved != null || defaultDrawableRes != null) {
+            val isCustom = resolved != null
             Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(6.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(Color(0xFF065F46).copy(alpha = 0.92f))
-                    .border(1.dp, Color(0xFF34D399), RoundedCornerShape(50))
+                    .background(
+                        if (isCustom) Color(0xFF065F46).copy(alpha = 0.92f)
+                        else Color(0xFF1E3A8A).copy(alpha = 0.92f)
+                    )
+                    .border(
+                        1.dp,
+                        if (isCustom) Color(0xFF34D399) else Color(0xFF60A5FA),
+                        RoundedCornerShape(50)
+                    )
                     .padding(horizontal = 8.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -173,11 +206,11 @@ internal fun MediaPreviewImageBox(
                 Icon(
                     imageVector = Icons.Default.CheckCircle,
                     contentDescription = null,
-                    tint = Color(0xFF6EE7B7),
+                    tint = if (isCustom) Color(0xFF6EE7B7) else Color(0xFF93C5FD),
                     modifier = Modifier.size(12.dp)
                 )
                 Text(
-                    text = "TERSEDIA",
+                    text = if (isCustom) "TERSEDIA" else "DEFAULT",
                     color = Color.White,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Black
@@ -191,6 +224,7 @@ private data class BackgroundMediaSlotSpec(
     val title: String,
     val description: String,
     val currentPath: String,
+    @DrawableRes val defaultDrawableRes: Int? = null,
     val onSavedPath: (String) -> Unit,
     val onClear: () -> Unit
 )
@@ -206,6 +240,7 @@ fun MediaGallerySettingsTab(
     actions: SettingsActions
 ) {
     val palette = LocalJwsTheme.current
+    val confirmDelete = rememberDeleteConfirm(actions)
     val media = settings.media
 
     val khutbahSlots = listOf(
@@ -213,6 +248,7 @@ fun MediaGallerySettingsTab(
             title = "Khutbah Jum'at",
             description = "Latar belakang saat Khutbah Jum'at berlangsung.",
             currentPath = media.khutbahJumatImage,
+            defaultDrawableRes = R.drawable.bg_default_khutbah,
             onSavedPath = { p -> actions.onUpdateSettings { it.copy(media = it.media.copy(khutbahJumatImage = p)) } },
             onClear = { actions.onUpdateSettings { it.copy(media = it.media.copy(khutbahJumatImage = "")) } }
         ),
@@ -220,6 +256,7 @@ fun MediaGallerySettingsTab(
             title = "Khutbah Idul Fitri",
             description = "Latar belakang saat Khutbah Idul Fitri berlangsung.",
             currentPath = media.khutbahIdulFitriImage,
+            defaultDrawableRes = R.drawable.bg_default_khutbah,
             onSavedPath = { p -> actions.onUpdateSettings { it.copy(media = it.media.copy(khutbahIdulFitriImage = p)) } },
             onClear = { actions.onUpdateSettings { it.copy(media = it.media.copy(khutbahIdulFitriImage = "")) } }
         ),
@@ -227,6 +264,7 @@ fun MediaGallerySettingsTab(
             title = "Khutbah Idul Adha",
             description = "Latar belakang saat Khutbah Idul Adha berlangsung.",
             currentPath = media.khutbahIdulAdhaImage,
+            defaultDrawableRes = R.drawable.bg_default_khutbah,
             onSavedPath = { p -> actions.onUpdateSettings { it.copy(media = it.media.copy(khutbahIdulAdhaImage = p)) } },
             onClear = { actions.onUpdateSettings { it.copy(media = it.media.copy(khutbahIdulAdhaImage = "")) } }
         ),
@@ -234,6 +272,7 @@ fun MediaGallerySettingsTab(
             title = "Ceramah Tarawih / Ramadhan",
             description = "Latar belakang saat Ceramah / Kultum Ramadhan berlangsung.",
             currentPath = media.ceramahTarawihImage,
+            defaultDrawableRes = R.drawable.bg_default_khutbah,
             onSavedPath = { p -> actions.onUpdateSettings { it.copy(media = it.media.copy(ceramahTarawihImage = p)) } },
             onClear = { actions.onUpdateSettings { it.copy(media = it.media.copy(ceramahTarawihImage = "")) } }
         )
@@ -244,6 +283,7 @@ fun MediaGallerySettingsTab(
             title = "Sholat 5 Waktu",
             description = "Latar belakang saat Sholat Rawatib (Subuh–Isya) berlangsung.",
             currentPath = media.sholat5WaktuImage,
+            defaultDrawableRes = R.drawable.bg_default_sholat,
             onSavedPath = { p -> actions.onUpdateSettings { it.copy(media = it.media.copy(sholat5WaktuImage = p)) } },
             onClear = { actions.onUpdateSettings { it.copy(media = it.media.copy(sholat5WaktuImage = "")) } }
         ),
@@ -251,6 +291,7 @@ fun MediaGallerySettingsTab(
             title = "Sholat Jum'at",
             description = "Latar belakang saat pelaksanaan Sholat Jum'at berlangsung.",
             currentPath = media.sholatJumatImage,
+            defaultDrawableRes = R.drawable.bg_default_sholat,
             onSavedPath = { p -> actions.onUpdateSettings { it.copy(media = it.media.copy(sholatJumatImage = p)) } },
             onClear = { actions.onUpdateSettings { it.copy(media = it.media.copy(sholatJumatImage = "")) } }
         ),
@@ -258,6 +299,7 @@ fun MediaGallerySettingsTab(
             title = "Sholat Idul Fitri",
             description = "Latar belakang saat pelaksanaan Sholat Idul Fitri.",
             currentPath = media.sholatIdulFitriImage,
+            defaultDrawableRes = R.drawable.bg_default_sholat,
             onSavedPath = { p -> actions.onUpdateSettings { it.copy(media = it.media.copy(sholatIdulFitriImage = p)) } },
             onClear = { actions.onUpdateSettings { it.copy(media = it.media.copy(sholatIdulFitriImage = "")) } }
         ),
@@ -265,6 +307,7 @@ fun MediaGallerySettingsTab(
             title = "Sholat Idul Adha",
             description = "Latar belakang saat pelaksanaan Sholat Idul Adha.",
             currentPath = media.sholatIdulAdhaImage,
+            defaultDrawableRes = R.drawable.bg_default_sholat,
             onSavedPath = { p -> actions.onUpdateSettings { it.copy(media = it.media.copy(sholatIdulAdhaImage = p)) } },
             onClear = { actions.onUpdateSettings { it.copy(media = it.media.copy(sholatIdulAdhaImage = "")) } }
         ),
@@ -272,6 +315,7 @@ fun MediaGallerySettingsTab(
             title = "Sholat Tarawih & Witir",
             description = "Latar belakang saat pelaksanaan Sholat Tarawih & Witir.",
             currentPath = media.sholatTarawihWitirImage,
+            defaultDrawableRes = R.drawable.bg_default_sholat,
             onSavedPath = { p -> actions.onUpdateSettings { it.copy(media = it.media.copy(sholatTarawihWitirImage = p)) } },
             onClear = { actions.onUpdateSettings { it.copy(media = it.media.copy(sholatTarawihWitirImage = "")) } }
         )
@@ -396,7 +440,9 @@ fun MediaGallerySettingsTab(
                     }
                 },
                 onRemove = {
-                    actions.onUpdateSettings { it.copy(media = it.media.copy(doaAdzanImage = "")) }
+                    confirmDelete(itemLabel = "gambar Do'a Setelah Adzan") {
+                        actions.onUpdateSettings { it.copy(media = it.media.copy(doaAdzanImage = "")) }
+                    }
                 }
             )
         }
@@ -435,12 +481,17 @@ fun MediaGallerySettingsTab(
                 }
             },
             onRemoveImage = { idx ->
-                actions.onUpdateSettings { prev ->
-                    prev.copy(
-                        media = prev.media.copy(
-                            tartilImages = prev.media.tartilImages.filterIndexed { i, _ -> i != idx }
+                confirmDelete(
+                    itemLabel = "slide gambar Tartil",
+                    detail = "Slide #${idx + 1}"
+                ) {
+                    actions.onUpdateSettings { prev ->
+                        prev.copy(
+                            media = prev.media.copy(
+                                tartilImages = prev.media.tartilImages.filterIndexed { i, _ -> i != idx }
+                            )
                         )
-                    )
+                    }
                 }
             },
             onPickVideo = {
@@ -449,7 +500,9 @@ fun MediaGallerySettingsTab(
                 }
             },
             onRemoveVideo = {
-                actions.onUpdateSettings { it.copy(media = it.media.copy(tartilVideo = "")) }
+                confirmDelete(itemLabel = "video Tartil") {
+                    actions.onUpdateSettings { it.copy(media = it.media.copy(tartilVideo = "")) }
+                }
             }
         )
 
@@ -487,12 +540,17 @@ fun MediaGallerySettingsTab(
                 }
             },
             onRemoveImage = { idx ->
-                actions.onUpdateSettings { prev ->
-                    prev.copy(
-                        media = prev.media.copy(
-                            tarhimImages = prev.media.tarhimImages.filterIndexed { i, _ -> i != idx }
+                confirmDelete(
+                    itemLabel = "slide gambar Tarhim",
+                    detail = "Slide #${idx + 1}"
+                ) {
+                    actions.onUpdateSettings { prev ->
+                        prev.copy(
+                            media = prev.media.copy(
+                                tarhimImages = prev.media.tarhimImages.filterIndexed { i, _ -> i != idx }
+                            )
                         )
-                    )
+                    }
                 }
             },
             onPickVideo = {
@@ -501,7 +559,9 @@ fun MediaGallerySettingsTab(
                 }
             },
             onRemoveVideo = {
-                actions.onUpdateSettings { it.copy(media = it.media.copy(tarhimVideo = "")) }
+                confirmDelete(itemLabel = "video Tarhim") {
+                    actions.onUpdateSettings { it.copy(media = it.media.copy(tarhimVideo = "")) }
+                }
             }
         )
 
@@ -521,8 +581,17 @@ fun MediaGallerySettingsTab(
                             description = slot.description,
                             imagePath = slot.currentPath,
                             assetsRootDir = actions.assetsRootDir,
+                            defaultDrawableRes = slot.defaultDrawableRes,
+                            inactiveStatusText = "Gambar Default Bawaan Aktif",
                             onUpload = { actions.onPickImageAsset("media", slot.onSavedPath) },
-                            onRemove = slot.onClear,
+                            onRemove = {
+                                confirmDelete(
+                                    itemLabel = "gambar latar",
+                                    detail = slot.title
+                                ) {
+                                    slot.onClear()
+                                }
+                            },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -549,8 +618,17 @@ fun MediaGallerySettingsTab(
                             description = slot.description,
                             imagePath = slot.currentPath,
                             assetsRootDir = actions.assetsRootDir,
+                            defaultDrawableRes = slot.defaultDrawableRes,
+                            inactiveStatusText = "Gambar Default Bawaan Aktif",
                             onUpload = { actions.onPickImageAsset("media", slot.onSavedPath) },
-                            onRemove = slot.onClear,
+                            onRemove = {
+                                confirmDelete(
+                                    itemLabel = "gambar latar",
+                                    detail = slot.title
+                                ) {
+                                    slot.onClear()
+                                }
+                            },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -612,6 +690,7 @@ private fun MediaImageSlotCard(
     onRemove: () -> Unit,
     emptyLabel: String = "BELUM ADA",
     inactiveStatusText: String = "Belum Ada (Default Tema)",
+    @DrawableRes defaultDrawableRes: Int? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalJwsTheme.current
@@ -645,6 +724,7 @@ private fun MediaImageSlotCard(
             assetsRootDir = assetsRootDir,
             contentDescription = title,
             emptyLabel = emptyLabel,
+            defaultDrawableRes = defaultDrawableRes,
             modifier = Modifier
                 .width(184.dp)
                 .height(104.dp)

@@ -1,5 +1,5 @@
 # ==================== KOTLINX SERIALIZATION ====================
--keepattributes *Annotation*, InnerClasses, Signature, EnclosingMethod
+-keepattributes *Annotation*, RuntimeVisibleAnnotations, AnnotationDefault, InnerClasses, Signature, EnclosingMethod
 -dontnote kotlinx.serialization.AnnotationsKt
 -keepclassmembers class kotlinx.serialization.json.** {
     *** Companion;
@@ -32,7 +32,11 @@
 
 # ==================== FASTEXCEL & USB-SERIAL & ADHAN ====================
 -keep class org.dhatim.fastexcel.** { *; }
+-keep class com.fasterxml.aalto.** { *; }
+-keep class org.codehaus.stax2.** { *; }
 -dontwarn org.dhatim.fastexcel.**
+-dontwarn com.fasterxml.aalto.**
+-dontwarn org.codehaus.stax2.**
 -dontwarn javax.xml.stream.**
 -keep class com.hoho.android.usbserial.** { *; }
 -dontwarn com.hoho.android.usbserial.**

@@ -43,6 +43,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -57,10 +58,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.annotation.DrawableRes
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -73,16 +76,22 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import id.algaffar.jwstv.domain.engine.PrayerTimeCalculator
 import id.algaffar.jwstv.domain.model.AppState
 import id.algaffar.jwstv.domain.model.PrayerId
+import id.algaffar.jwstv.domain.model.SlideshowDisplayArea
+import id.algaffar.jwstv.domain.model.SlideshowTargetState
 import id.algaffar.jwstv.ui.JwsRuntimeSnapshot
 import id.algaffar.jwstv.ui.components.clock.ArtisticClock
 import id.algaffar.jwstv.ui.components.clock.ClockVariant
+import id.algaffar.jwstv.ui.screens.standby.FullscreenGroupHudOverlay
+import id.algaffar.jwstv.ui.screens.standby.GroupedSlideshowPlayer
 import id.algaffar.jwstv.ui.screens.standby.HeaderClockCard
 import id.algaffar.jwstv.ui.screens.standby.LocalSlideVideoPlayer
 import id.algaffar.jwstv.ui.screens.standby.MosqueLogoBadge
 import id.algaffar.jwstv.ui.screens.standby.PrayerTimesCarousel
+import id.algaffar.jwstv.ui.screens.standby.computeFullscreenSafeAreaInsets
 import id.algaffar.jwstv.ui.settings.ResolvedMediaPreview
 import id.algaffar.jwstv.ui.settings.resolveMediaPreview
 import id.algaffar.jwstv.ui.theme.LocalJwsTheme
@@ -125,121 +134,42 @@ fun TartilTarhimFullscreen(
 
     val stageSeconds = tick.countdownSeconds.coerceAtLeast(0L)
     val adzanSeconds = (tick.secondsUntilAdzan ?: stageSeconds).coerceAtLeast(0L)
-    val isTarhimEnabledForPrayer = settings.prayers.forPrayer(activePrayer).isTarhim
 
-    val media = settings.media
-    val mediaType = if (isTarhim) media.tarhimMediaType else media.tartilMediaType
-    val slideImages = if (isTarhim) media.tarhimImages else media.tartilImages
-    val slideIntervalSec = (if (isTarhim) media.tarhimSlideInterval else media.tartilSlideInterval).coerceIn(3, 120)
-    val videoPath = if (isTarhim) media.tarhimVideo else media.tartilVideo
-
-    var bgSlideIdx by remember(isTarhim, slideImages.size) { mutableIntStateOf(0) }
-    LaunchedEffect(isTarhim, slideImages.size, slideIntervalSec) {
-        if (slideImages.size <= 1) return@LaunchedEffect
-        while (true) {
-            delay(slideIntervalSec * 1000L)
-            bgSlideIdx = (bgSlideIdx + 1) % slideImages.size
-        }
+    val targetState = if (isTarhim) SlideshowTargetState.TARHIM else SlideshowTargetState.TARTIL
+    val tartilTarhimGroups = remember(settings, targetState) {
+        settings.resolveGroupsForState(targetState, SlideshowDisplayArea.FULLSCREEN)
     }
-
-    val activeImagePath = slideImages.getOrNull(bgSlideIdx % slideImages.size.coerceAtLeast(1))
-    val resolvedVideoUri = remember(videoPath, assetsRootDir, mediaType) {
-        if (!mediaType.equals("video", ignoreCase = true) || videoPath.isBlank()) {
-            null
-        } else if (videoPath.startsWith("http://") || videoPath.startsWith("https://") || videoPath.startsWith("file://") || videoPath.startsWith("content://")) {
-            android.net.Uri.parse(videoPath)
-        } else {
-            val clean = videoPath.replace('\\', '/').removePrefix("jws-assets/").removePrefix("/")
-            val file = assetsRootDir?.let { File(it, clean).takeIf { f -> f.exists() } }
-                ?: File(videoPath).takeIf { it.exists() }
-            file?.let { android.net.Uri.fromFile(it) }
-        }
+    var activeGroup by remember(tartilTarhimGroups) {
+        mutableStateOf(tartilTarhimGroups.firstOrNull())
     }
-
-    // Subtle Ken Burns zoom on background slide images
-    val kenBurnsScale = if (isPerformanceMode) {
-        1.0f
-    } else {
-        val infiniteTransition = rememberInfiniteTransition(label = "TartilKenBurns")
-        val scale by infiniteTransition.animateFloat(
-            initialValue = 1.0f,
-            targetValue = 1.07f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 16000, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "KenBurnsScale"
+    val safeInsets = remember(activeGroup, isTarhim) {
+        computeFullscreenSafeAreaInsets(
+            group = activeGroup,
+            isTartilOrTarhim = true,
+            isTarhim = isTarhim
         )
-        scale
     }
 
     val tarhimAmber = Color(0xFFFBBF24)
     val particleColor = if (isTarhim) tarhimAmber else palette.accent
 
     Box(modifier = modifier.fillMaxSize()) {
-        // ─── 1. Fullscreen Background Layer (Video / Multi-Slide Image / Fallback Gradient) ───
-        if (resolvedVideoUri != null) {
-            LocalSlideVideoPlayer(
-                videoUri = resolvedVideoUri,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else if (activeImagePath != null) {
-            Crossfade(
-                targetState = activeImagePath,
-                animationSpec = tween(durationMillis = if (isPerformanceMode) 0 else 1000),
-                label = "TartilTarhimSlideCrossfade",
-                modifier = Modifier.fillMaxSize()
-            ) { imagePath ->
-                val resolvedBg = remember(imagePath, assetsRootDir) {
-                    resolveMediaPreview(imagePath, assetsRootDir)
-                }
-                val imgModifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = kenBurnsScale
-                        scaleY = kenBurnsScale
-                    }
-                when (resolvedBg) {
-                    is ResolvedMediaPreview.CoilModel -> AsyncImage(
-                        model = resolvedBg.model,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = imgModifier
-                    )
-                    is ResolvedMediaPreview.DecodedBitmap -> androidx.compose.foundation.Image(
-                        bitmap = resolvedBg.bitmap,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = imgModifier
-                    )
-                    null -> Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(Color.Black, Color(0xFF111827), Color.Black)
-                                )
-                            )
-                    )
-                }
-            }
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(Color.Black, Color(0xFF111827), Color.Black)
-                        )
-                    )
-            )
-        }
+        // ─── 1. Dynamic Grouped Slideshow Layer (defaults to welcome & analog_clock) ───
+        GroupedSlideshowPlayer(
+            groups = tartilTarhimGroups,
+            snapshot = snapshot,
+            assetsRootDir = assetsRootDir,
+            isExpanded = true,
+            wrapSystemSlideWithHeader = false,
+            safeAreaInsets = safeInsets,
+            onActiveGroupChanged = { activeGroup = it },
+            modifier = Modifier.fillMaxSize()
+        )
 
-        // ─── 2. Atmospheric Effects (Particles, Tarhim Orb, Top/Bottom Vignettes) ───
+        // ─── 2. Subtle Atmospheric Effects (Particles & Tarhim Amber Orb) ───
         if (!isPerformanceMode) {
             TartilTarhimFloatingParticles(color = particleColor)
         }
-
         if (isTarhim) {
             Box(
                 modifier = Modifier
@@ -247,7 +177,7 @@ fun TartilTarhimFullscreen(
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
-                                tarhimAmber.copy(alpha = 0.16f),
+                                tarhimAmber.copy(alpha = 0.14f),
                                 Color.Transparent
                             ),
                             center = Offset(960f, 280f),
@@ -257,93 +187,36 @@ fun TartilTarhimFullscreen(
             )
         }
 
-        // Top vignette for header readability
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.32f)
-                .align(Alignment.TopCenter)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Black.copy(alpha = 0.58f),
-                            Color.Transparent
-                        )
-                    )
-                )
+        // ─── 3. Modular HUD (Identitas, Tanggal, Jam, Carousel PrayerTime) from active Group ───
+        FullscreenGroupHudOverlay(
+            group = activeGroup,
+            snapshot = snapshot,
+            assetsRootDir = assetsRootDir,
+            isTartilOrTarhim = true,
+            isLogoMenuOpen = isLogoMenuOpen,
+            onLogoClick = onLogoClick
         )
 
-        // Bottom vignette for status card, countdown & prayer carousel readability
+        // ─── 4. Patent Tartil/Tarhim Status Card (Audio Visualizer + Title + Next Prayer Mini) ───
+        val carouselPos = activeGroup?.normalizedHudCarouselPosition
+        val carouselBottom = if (activeGroup?.showPrayerCarousel == true && carouselPos == id.algaffar.jwstv.domain.model.SlideshowGroup.HUD_CAROUSEL_BOTTOM) 225.dp else 0.dp
+        val carouselStart = if (activeGroup?.showPrayerCarousel == true && carouselPos == id.algaffar.jwstv.domain.model.SlideshowGroup.HUD_CAROUSEL_LEFT) 480.dp else 0.dp
+        val carouselEnd = if (activeGroup?.showPrayerCarousel == true && carouselPos == id.algaffar.jwstv.domain.model.SlideshowGroup.HUD_CAROUSEL_RIGHT) 480.dp else 0.dp
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.65f)
-                .align(Alignment.BottomCenter)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            Color.Black.copy(alpha = 0.50f),
-                            Color.Black.copy(alpha = 0.90f)
-                        )
-                    )
+                .align(if (!isTarhim) Alignment.BottomStart else Alignment.BottomEnd)
+                .padding(
+                    start = carouselStart + 16.dp,
+                    end = carouselEnd + 16.dp,
+                    bottom = carouselBottom + 14.dp
                 )
-        )
-
-        // ─── 3. Content Overlay ───
-        Column(
-            modifier = Modifier.fillMaxSize()
         ) {
-            // Top Row: Brand (Top-Left) — Active Clock Card (Top-Right)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 24.dp, top = 16.dp, end = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                FullscreenBrandHeader(
-                    brand = settings.brand,
-                    assetsRootDir = assetsRootDir,
-                    isLogoMenuOpen = isLogoMenuOpen,
-                    onLogoClick = onLogoClick,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-
-                // Active Clock Card in Top-Right corner using the checked Style Card Jam
-                HeaderClockCard(
-                    now = snapshot.now,
-                    clockStyle = settings.brand.clockStyle,
-                    modifier = Modifier.size(width = 480.dp, height = 180.dp)
-                )
-            }
-
-            // Open middle space to showcase background image/video
-            Spacer(modifier = Modifier.weight(1f))
-
-            // Row above carousel: Status+Visualizer+Countdown (left for Tartil, right for Tarhim, 4.dp margin matching PrayerTimesCarousel)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 8.dp),
-                horizontalArrangement = if (!isTarhim) Arrangement.Start else Arrangement.End,
-                verticalAlignment = Alignment.Bottom
-            ) {
-                TartilTarhimStatusCard(
-                    title = if (isTarhim) "Tarhim" else "Tartilul Qur'an",
-                    subtitle = "Menuju $prayerLabel",
-                    countdownSeconds = adzanSeconds,
-                    isTarhim = isTarhim,
-                    accentColor = if (isTarhim) tarhimAmber else palette.accent
-                )
-            }
-
-            // Bottom Prayer Times Carousel (No QR Card displayed during Tartil & Tarhim)
-            PrayerTimesCarousel(
-                schedule = snapshot.schedule,
-                scrollIntervalSeconds = settings.prayerSettings.prayerTimeScrollInterval,
-                isVertical = false,
-                modifier = Modifier.fillMaxWidth()
+            TartilTarhimStatusCard(
+                title = if (isTarhim) "Tarhim" else "Tartilul Qur'an",
+                subtitle = "Menuju $prayerLabel",
+                countdownSeconds = adzanSeconds,
+                isTarhim = isTarhim,
+                accentColor = if (isTarhim) tarhimAmber else palette.accent
             )
         }
     }
@@ -1099,6 +972,7 @@ fun SimpleStateOverlayFullscreen(
     accentColor: Color = Color(0xFF10B981),
     showTopRightClock: Boolean = true,
     backgroundImagePath: String = "",
+    @DrawableRes defaultBackgroundRes: Int? = null,
     assetsRootDir: File? = null,
     isLogoMenuOpen: Boolean = false,
     onLogoClick: () -> Unit = {},
@@ -1168,7 +1042,7 @@ fun SimpleStateOverlayFullscreen(
                 .fillMaxHeight()
                 .fillMaxWidth(0.64f)
         ) {
-            if (resolvedBg != null) {
+            if (resolvedBg != null || defaultBackgroundRes != null) {
                 when (resolvedBg) {
                     is ResolvedMediaPreview.CoilModel -> AsyncImage(
                         model = resolvedBg.model,
@@ -1182,6 +1056,22 @@ fun SimpleStateOverlayFullscreen(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
+                    null -> {
+                        val context = LocalContext.current
+                        val defaultModel = remember(defaultBackgroundRes, context) {
+                            ImageRequest.Builder(context)
+                                .data(defaultBackgroundRes)
+                                .allowRgb565(true)
+                                .build()
+                        }
+                        AsyncImage(
+                            model = defaultModel,
+                            contentDescription = countdownLabel,
+                            alignment = Alignment.CenterEnd,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
                 Box(
                     modifier = Modifier

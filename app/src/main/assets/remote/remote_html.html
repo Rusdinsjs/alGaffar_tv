@@ -697,27 +697,94 @@
         .nav-item svg { width: 22px; height: 22px; fill: currentColor; }
         .nav-item span { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; }
 
+        /* Header notification (success / error / info) — slides down from top */
         .toast {
             position: fixed;
-            bottom: 92px;
+            top: calc(env(safe-area-inset-top, 0px) + 12px);
             left: 50%;
-            transform: translateX(-50%) translateY(20px);
-            background: var(--accent);
+            transform: translateX(-50%) translateY(-160%);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: #059669;
             color: #fff;
-            padding: 11px 20px;
-            border-radius: 99px;
+            padding: 12px 18px;
+            border-radius: 16px;
             font-size: 13px;
             font-weight: 800;
-            z-index: 2500;
+            line-height: 1.35;
+            z-index: 3500;
             opacity: 0;
-            transition: all 0.25s ease;
+            transition: transform 0.3s cubic-bezier(.2, .9, .3, 1.15), opacity 0.25s ease;
             pointer-events: none;
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-            max-width: 90vw;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+            border: 1.5px solid rgba(255, 255, 255, 0.22);
+            width: max-content;
+            max-width: min(92vw, 520px);
+            text-align: left;
+            cursor: pointer;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .toast .toast-icon { font-size: 18px; flex-shrink: 0; }
+        .toast .toast-msg { flex: 1; word-break: break-word; }
+        .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); pointer-events: auto; }
+        .toast.success { background: #059669; }
+        .toast.error { background: var(--danger); }
+        .toast.info { background: #0284c7; }
+
+        /* Reusable confirm modal (destructive actions) */
+        .confirm-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(2, 6, 23, 0.72);
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            z-index: 4000;
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+            transition: opacity 0.2s ease, visibility 0.2s ease;
+        }
+        .confirm-overlay.show { opacity: 1; visibility: visible; pointer-events: auto; }
+        .confirm-box {
+            width: 100%;
+            max-width: 380px;
+            background: var(--card);
+            color: var(--text-primary);
+            border: 1.5px solid var(--border);
+            border-radius: 20px;
+            padding: 22px 20px 18px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+            transform: scale(0.94) translateY(10px);
+            transition: transform 0.2s ease;
             text-align: center;
         }
-        .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
-        .toast.error { background: var(--danger); }
+        .confirm-overlay.show .confirm-box { transform: scale(1) translateY(0); }
+        .confirm-box.danger { border-color: rgba(239, 68, 68, 0.6); }
+        .confirm-icon { font-size: 38px; margin-bottom: 8px; }
+        .confirm-title { font-size: 17px; font-weight: 900; margin-bottom: 8px; }
+        .confirm-message { font-size: 13px; color: var(--text-secondary); line-height: 1.5; margin-bottom: 18px; white-space: pre-line; word-break: break-word; }
+        .confirm-actions { display: flex; gap: 10px; }
+        .confirm-actions button {
+            flex: 1;
+            padding: 13px 10px;
+            border-radius: 12px;
+            font-size: 14px;
+            font-weight: 800;
+            cursor: pointer;
+            border: 1.5px solid var(--border);
+            background: rgba(255, 255, 255, 0.06);
+            color: var(--text-primary);
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
+        }
+        .confirm-actions button:focus { outline: 3px solid var(--focus-cyan); outline-offset: 2px; }
+        .confirm-actions .confirm-ok { background: var(--accent); border-color: var(--accent); color: #fff; }
+        .confirm-actions .confirm-ok.danger { background: var(--danger); border-color: var(--danger); }
 
         .auth-overlay {
             position: fixed;
@@ -1156,6 +1223,18 @@
             </div>
 
             <div id="sub-sholat-custom" class="sub-panel">
+                <div id="custom-sub-library">
+                    <div class="card">
+                        <span class="card-title">Perpustakaan Audio Kustom</span>
+                        <div class="form-group">
+                            <label>Impor File Audio (MP3 / WAV / M4A)</label>
+                            <input type="file" id="customAudioFileInput" accept="audio/*">
+                        </div>
+                        <button class="submit-btn" onclick="uploadCustomAudioFile()" style="margin-bottom:14px;">📤 UNGGAH KE PERPUSTAKAAN</button>
+                        <div id="customAudioLibraryBox" class="list-box"></div>
+                    </div>
+                </div>
+
                 <div class="card">
                     <span class="card-title">Siaran Langsung &amp; Jadwal Audio Otomatis</span>
                     <div style="display:flex;flex-direction:column;gap:8px;">
@@ -1173,18 +1252,6 @@
                             </div>
                             <span class="nav-row-pill">Kelola ❯</span>
                         </button>
-                    </div>
-                </div>
-
-                <div id="custom-sub-library">
-                    <div class="card">
-                        <span class="card-title">Perpustakaan Audio Kustom</span>
-                        <div class="form-group">
-                            <label>Impor File Audio (MP3 / WAV / M4A)</label>
-                            <input type="file" id="customAudioFileInput" accept="audio/*">
-                        </div>
-                        <button class="submit-btn" onclick="uploadCustomAudioFile()" style="margin-bottom:14px;">📤 UNGGAH KE PERPUSTAKAAN</button>
-                        <div id="customAudioLibraryBox" class="list-box"></div>
                     </div>
                 </div>
 
@@ -1405,7 +1472,7 @@
                 <div class="card" style="border:none;padding:0;background:transparent;box-shadow:none;">
                     <span class="card-title">
                         <span>Agenda Islami &amp; PHBI</span>
-                        <button class="mini-btn" onclick="if(confirm('Reset daftar agenda PHBI ke default?')) sendCommand('reset_islamic_events', {}, '🔄 Agenda PHBI direset!')">Reset Default</button>
+                        <button class="mini-btn" onclick="sendCommand('reset_islamic_events', {}, '🔄 Agenda PHBI direset!', { confirmTitle: 'Reset Agenda PHBI', confirmMessage: 'Reset daftar agenda PHBI ke default?\nAgenda kustom yang sudah ditambahkan akan hilang.' })">Reset Default</button>
                     </span>
                     <div class="grid-2" style="align-items:end;margin-bottom:10px;">
                         <button id="phbiSunnahBtn" class="toggle-btn" onclick="toggleRemoteFlag('phbiSunnahBtn')">Info Puasa Sunnah</button>
@@ -1861,6 +1928,16 @@
                 </div>
                 <div class="grid-2">
                     <div class="form-group">
+                        <label>Durasi Layar Penuh (Dtk)</label>
+                        <input type="number" min="10" max="300" step="5" id="fitriFullscreenDur" value="30">
+                    </div>
+                    <div class="form-group">
+                        <label>Durasi Standby (Dtk)</label>
+                        <input type="number" min="10" max="300" step="5" id="fitriStandbyDur" value="30">
+                    </div>
+                </div>
+                <div class="grid-2">
+                    <div class="form-group">
                         <label>Durasi Sholat (Mnt)</label>
                         <input type="number" min="10" max="90" id="fitriSholatDur" value="45">
                     </div>
@@ -1877,11 +1954,16 @@
                     <label>Pesan Khutbah Ied</label>
                     <input type="text" id="fitriKhutbahMsg" placeholder="Menyimak Khutbah Idul Fitri">
                 </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 6px;">
+                    <span style="font-size:12px;font-weight:700;color:var(--text-secondary);">Slot Jam Tayang Idul Fitri</span>
+                    <button type="button" class="mini-btn on" onclick="addHolidayTimeSlot('fitri')">+ Tambah Slot</button>
+                </div>
+                <div id="fitriTimeSlotsList" style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;"></div>
                 <button class="submit-btn" onclick="saveIdulFitri()">💾 SIMPAN IDUL FITRI</button>
             </div>
 
             <div class="card">
-                <span class="card-title">Idul Adha &amp; Kelompok Qurban</span>
+                <span class="card-title">Idul Adha &amp; Info Qurban</span>
                 <div class="grid-3">
                     <div class="form-group">
                         <label>Khotib</label>
@@ -1896,7 +1978,61 @@
                         <input type="text" id="adhaBilal" placeholder="Sdr. ...">
                     </div>
                 </div>
-                <button class="submit-btn" onclick="saveIdulAdhaPetugas()">💾 SIMPAN PETUGAS IDUL ADHA</button>
+                <div class="grid-2">
+                    <div class="form-group">
+                        <label>Durasi Layar Penuh (Dtk)</label>
+                        <input type="number" min="10" max="300" step="5" id="adhaFullscreenDur" value="30">
+                    </div>
+                    <div class="form-group">
+                        <label>Durasi Standby (Dtk)</label>
+                        <input type="number" min="10" max="300" step="5" id="adhaStandbyDur" value="30">
+                    </div>
+                </div>
+                <div class="grid-2">
+                    <div class="form-group">
+                        <label>Durasi Sholat (Mnt)</label>
+                        <input type="number" min="10" max="90" id="adhaSholatDur" value="45">
+                    </div>
+                    <div class="form-group">
+                        <label>Durasi Khutbah (Mnt)</label>
+                        <input type="number" min="10" max="60" id="adhaKhutbahDur" value="30">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Pesan Sholat Ied</label>
+                    <input type="text" id="adhaSholatMsg" placeholder="Semangat Qurban dan Ketaatan">
+                </div>
+                <div class="form-group">
+                    <label>Pesan Khutbah Ied</label>
+                    <input type="text" id="adhaKhutbahMsg" placeholder="Menyimak Khutbah Idul Adha">
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 6px;">
+                    <span style="font-size:12px;font-weight:700;color:var(--text-secondary);">Slot Jam Tayang Idul Adha</span>
+                    <button type="button" class="mini-btn on" onclick="addHolidayTimeSlot('adha')">+ Tambah Slot</button>
+                </div>
+                <div id="adhaTimeSlotsList" style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;"></div>
+                <button class="submit-btn" onclick="saveIdulAdhaPetugas()">💾 SIMPAN IDUL ADHA</button>
+
+                <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;">
+                <div style="font-size:13px;font-weight:800;color:var(--text-primary);margin-bottom:4px;">Jadwal &amp; Rotasi Info Qurban</div>
+                <div style="font-size:11px;color:var(--text-secondary);margin-bottom:8px;">Bergantian Layar Penuh Info Qurban ↔ Standby biasa (otomatis mengalah saat waktu sholat 5 waktu)</div>
+                <div class="grid-2">
+                    <div class="form-group">
+                        <label>Durasi Layar Penuh (Dtk)</label>
+                        <input type="number" min="10" max="300" step="5" id="qurbanFullscreenDur" value="30">
+                    </div>
+                    <div class="form-group">
+                        <label>Durasi Standby (Dtk)</label>
+                        <input type="number" min="10" max="300" step="5" id="qurbanStandbyDur" value="30">
+                    </div>
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0 6px;">
+                    <span style="font-size:12px;font-weight:700;color:var(--text-secondary);">Slot Jam Tayang Info Qurban</span>
+                    <button type="button" class="mini-btn on" onclick="addHolidayTimeSlot('qurban')">+ Tambah Slot</button>
+                </div>
+                <div id="qurbanTimeSlotsList" style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;"></div>
+                <button class="submit-btn secondary" onclick="saveInfoQurbanSchedule()">💾 SIMPAN JADWAL INFO QURBAN</button>
+
                 <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
                     <div>
@@ -2203,7 +2339,19 @@
         </button>
     </nav>
 
-    <div id="toast" class="toast">Berhasil Terkirim!</div>
+    <div id="toast" class="toast success" role="status" aria-live="polite" onclick="hideToast()"><span class="toast-icon" id="toastIcon">✅</span><span class="toast-msg" id="toastMsg">Berhasil Terkirim!</span></div>
+
+    <div id="confirmOverlay" class="confirm-overlay" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" aria-hidden="true">
+        <div class="confirm-box danger" id="confirmBox">
+            <div class="confirm-icon" id="confirmIcon">🗑️</div>
+            <div class="confirm-title" id="confirmTitle">Konfirmasi Hapus</div>
+            <div class="confirm-message" id="confirmMessage">Yakin ingin menghapus data ini?</div>
+            <div class="confirm-actions">
+                <button type="button" class="confirm-cancel" id="confirmCancelBtn">Batal</button>
+                <button type="button" class="confirm-ok danger" id="confirmOkBtn">Ya, Hapus</button>
+            </div>
+        </div>
+    </div>
 
     <script>
         const API = '/api/command';
@@ -2211,6 +2359,9 @@
         const urlParams = new URLSearchParams(window.location.search);
         if (urlParams.get('token')) {
             localStorage.setItem('jws_auth_token', urlParams.get('token').trim());
+            try {
+                window.history.replaceState({}, document.title, window.location.pathname);
+            } catch (_) {}
         }
         let AUTH_TOKEN = localStorage.getItem('jws_auth_token') || '';
         let pendingUpdates = {};
@@ -2403,12 +2554,82 @@
         }
 
         function escapeHtml(s) {
-            return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            return String(s || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;')
+                .replace(/\\/g, '&#92;');
         }
 
-        async function sendCommand(action, payload = {}, customToast = 'Perintah Terkirim!') {
+        // ===== Destructive action guard (centralized confirmation for every delete/clear/reset) =====
+        const DESTRUCTIVE_ACTION_LABELS = {
+            delete_slide: 'slide ini',
+            delete_slide_group: 'group slideshow ini beserta pengaturannya',
+            delete_audio: 'file audio ini',
+            delete_islamic_event: 'agenda PHBI ini',
+            delete_jumat_journal: 'transaksi kas ini',
+            delete_custom_audio_schedule: 'jadwal audio kustom ini',
+            delete_custom_audio_file: 'file audio kustom ini',
+            delete_switch_channel: 'channel saklar ini',
+            remove_info: 'kartu info ini',
+            remove_overlay_text: 'Floating Overlay ini',
+            clear_info: 'SEMUA kartu pengumuman',
+            clear_overlay_text: 'SEMUA Floating Overlay',
+            clear_logs: 'seluruh log aktivitas',
+            reset_islamic_events: 'daftar agenda PHBI (kembali ke default)',
+            reset_screen_texts: 'seluruh Teks Hadits & Pesan Layar (kembali ke default)',
+            reset_default_slides: 'daftar slide (kembali ke Slide Greeting & Jam Analog default)'
+        };
+        const DESTRUCTIVE_PAYLOAD_LABELS = {
+            deleteImageIndex: 'gambar slide ini',
+            clearVideo: 'video slide ini',
+            deleteGroupId: 'kelompok Qurban ini beserta seluruh anggotanya',
+            deleteMemberGroupId: 'anggota Qurban ini',
+            clearTakjilNight: 'daftar donatur Ta\'jil malam ini'
+        };
+
+        function isDestructiveCommand(action, payload = {}) {
+            const a = String(action || '');
+            if (/^(delete_|remove_|clear_|reset_)/.test(a)) return true;
+            if (!payload || typeof payload !== 'object') return false;
+            return Object.keys(payload).some(k =>
+                (Object.prototype.hasOwnProperty.call(DESTRUCTIVE_PAYLOAD_LABELS, k) || /^deleteMember/.test(k))
+                && payload[k] !== undefined && payload[k] !== null && payload[k] !== false);
+        }
+
+        function describeDestructiveCommand(action, payload = {}) {
+            if (DESTRUCTIVE_ACTION_LABELS[action]) return DESTRUCTIVE_ACTION_LABELS[action];
+            for (const k of Object.keys(payload || {})) {
+                if (DESTRUCTIVE_PAYLOAD_LABELS[k] && payload[k] !== undefined && payload[k] !== null && payload[k] !== false) {
+                    return DESTRUCTIVE_PAYLOAD_LABELS[k];
+                }
+            }
+            const a = String(action || '');
+            if (a.startsWith('reset_')) return 'data ini (kembali ke default)';
+            if (a.startsWith('clear_')) return 'seluruh data ini';
+            return 'data ini';
+        }
+
+        async function sendCommand(action, payload = {}, customToast = 'Perintah Terkirim!', opts = {}) {
             vibe();
             if (!AUTH_TOKEN) { showAuthModal(true); return false; }
+            opts = opts || {};
+
+            if (!opts.confirmed && isDestructiveCommand(action, payload)) {
+                const isReset = String(action || '').startsWith('reset_');
+                const label = describeDestructiveCommand(action, payload);
+                const ok = await confirmDialog({
+                    title: opts.confirmTitle || (isReset ? 'Konfirmasi Reset' : 'Konfirmasi Hapus'),
+                    message: opts.confirmMessage || (isReset
+                        ? `Yakin ingin mereset ${label}?\nPerubahan yang ada akan hilang.`
+                        : `Yakin ingin menghapus ${label}?\nTindakan ini tidak dapat dibatalkan.`),
+                    confirmText: opts.confirmText || (isReset ? 'Ya, Reset' : 'Ya, Hapus'),
+                    icon: isReset ? '🔄' : '🗑️'
+                });
+                if (!ok) { showToast('Dibatalkan', 'info'); return false; }
+            }
 
             if (action === 'toggle_mode' && payload.mode) {
                 const id = `toggle-${payload.mode}`;
@@ -2429,13 +2650,18 @@
                     },
                     body: JSON.stringify({ action, ...payload })
                 });
+                const data = await response.json().catch(() => ({}));
 
                 if (response.status === 401) {
                     logoutAuth();
                     showToast('❌ PIN / Token Salah!', true);
                     return false;
                 } else if (!response.ok) {
-                    showToast('❌ Gagal mengirim perintah!', true);
+                    showToast('❌ ' + (data && data.error ? data.error : 'Gagal mengirim perintah!'), true);
+                    return false;
+                } else if (data && (data.ok === false || data.status === 'error' || data.error)) {
+                    showToast('❌ ' + (data.error || data.message || 'Perintah ditolak oleh TV!'), true);
+                    setTimeout(pollStatus, 250);
                     return false;
                 } else {
                     if (customToast) showToast(customToast);
@@ -2457,7 +2683,7 @@
                 : 25;
             if (file.size > maxMb * 1024 * 1024) { showToast(`Ukuran file melebihi batas ${maxMb} MB!`, true); return; }
 
-            showToast('⏳ Mengunggah ' + file.name + '...');
+            showToast('⏳ Mengunggah ' + file.name + '...', 'info', 0);
             try {
                 const qs = new URLSearchParams({ category, slot: slot || '', filename: file.name }).toString();
                 const res = await fetch(`${UPLOAD_API}?${qs}`, {
@@ -2472,15 +2698,17 @@
                 if (res.status === 401) {
                     logoutAuth();
                     showToast('❌ Sesi berakhir, masukkan PIN lagi!', true);
-                } else if (!res.ok) {
+                } else if (!res.ok || data.ok === false || data.status === 'error' || data.error) {
                     showToast('❌ ' + (data.error || 'Gagal mengunggah file'), true);
                 } else {
                     showToast('✅ ' + (data.message || 'Berhasil diunggah!'));
                     setTimeout(pollStatus, 350);
+                    return true;
                 }
             } catch (e) {
                 showToast('❌ Gagal upload: cek koneksi Wi-Fi!', true);
             }
+            return false;
         }
 
         function uploadLogoFile() {
@@ -2713,7 +2941,7 @@
         }
 
         function clearRunningText() {
-            if (confirm('Hapus semua Floating Overlay?')) sendCommand('clear_overlay_text', {}, 'Floating Overlay dikosongkan');
+            sendCommand('clear_overlay_text', {}, '🗑️ Floating Overlay dikosongkan', { confirmTitle: 'Kosongkan Floating Overlay', confirmMessage: 'Hapus SEMUA Floating Overlay?\nTindakan ini tidak dapat dibatalkan.', confirmText: 'Ya, Kosongkan' });
         }
 
         function addSlideGroup() {
@@ -2734,7 +2962,7 @@
         }
 
         function clearInfoCard() {
-            if (confirm('Hapus semua kartu pengumuman?')) sendCommand('clear_info', {}, 'Semua Info Card dihapus');
+            sendCommand('clear_info', {}, '🗑️ Semua Info Card dihapus', { confirmTitle: 'Kosongkan Info Card', confirmMessage: 'Hapus SEMUA kartu pengumuman?\nTindakan ini tidak dapat dibatalkan.', confirmText: 'Ya, Kosongkan' });
         }
 
         function toggleRemoteFlag(btnId) {
@@ -2812,11 +3040,17 @@
         }
 
         function deleteTartilTarhimImage(target, idx) {
-            sendCommand('update_tartil_tarhim_media', { target, deleteImageIndex: idx }, '🗑️ Gambar slide dihapus');
+            sendCommand('update_tartil_tarhim_media', { target, deleteImageIndex: idx }, '🗑️ Gambar slide dihapus', {
+                confirmTitle: 'Hapus Gambar Slide',
+                confirmMessage: `Hapus gambar slide ${idx + 1} dari ${String(target || '').toUpperCase()}?`
+            });
         }
 
         function clearTartilTarhimVideo(target) {
-            sendCommand('update_tartil_tarhim_media', { target, clearVideo: true }, '🗑️ Video slide dihapus');
+            sendCommand('update_tartil_tarhim_media', { target, clearVideo: true }, '🗑️ Video slide dihapus', {
+                confirmTitle: 'Hapus Video Slide',
+                confirmMessage: `Hapus video latar ${String(target || '').toUpperCase()}?`
+            });
         }
 
         function renderTartilTarhimMedia(data) {
@@ -2925,9 +3159,10 @@
         }
 
         function resetScreenTexts() {
-            if (confirm('Kembalikan seluruh 11 Teks Hadits & Pesan Layar ke teks bawaan?')) {
-                sendCommand('reset_screen_texts', {}, '🔄 Teks Hadits & Pesan Layar direset ke default!');
-            }
+            sendCommand('reset_screen_texts', {}, '🔄 Teks Hadits & Pesan Layar direset ke default!', {
+                confirmTitle: 'Reset Teks Layar',
+                confirmMessage: 'Kembalikan seluruh 11 Teks Hadits & Pesan Layar ke teks bawaan?\nTeks yang sudah Anda ubah akan hilang.'
+            });
         }
 
         function savePhbiSettings() {
@@ -3036,9 +3271,10 @@
         }
 
         function resetDefaultSlides() {
-            if (confirm('Reset daftar slide ke Slide Greeting & Jam Analog Default?')) {
-                sendCommand('reset_default_slides', {}, '✅ Slide direset ke default!');
-            }
+            sendCommand('reset_default_slides', {}, '✅ Slide direset ke default!', {
+                confirmTitle: 'Reset Slide',
+                confirmMessage: 'Reset daftar slide ke Slide Greeting & Jam Analog default?\nSlide yang sudah ditambahkan akan hilang.'
+            });
         }
 
         function onVolumeSlide(val) {
@@ -3307,16 +3543,29 @@
                     setInputSafely('fitriKhotib', status.idulFitri.khotib);
                     setInputSafely('fitriImam', status.idulFitri.imam);
                     setInputSafely('fitriBilal', status.idulFitri.bilal);
+                    setInputSafely('fitriFullscreenDur', status.idulFitri.fullscreenDuration ?? 30);
+                    setInputSafely('fitriStandbyDur', status.idulFitri.standbyDuration ?? 30);
                     setInputSafely('fitriSholatDur', status.idulFitri.sholatDuration);
                     setInputSafely('fitriKhutbahDur', status.idulFitri.khutbahDuration);
                     setInputSafely('fitriSholatMsg', status.idulFitri.sholatMessage);
                     setInputSafely('fitriKhutbahMsg', status.idulFitri.khutbahMessage);
+                    renderHolidayTimeSlots('fitri', status.idulFitri.timeSlots || []);
                 }
 
                 if (status.idulAdha) {
                     setInputSafely('adhaKhotib', status.idulAdha.khotib);
                     setInputSafely('adhaImam', status.idulAdha.imam);
                     setInputSafely('adhaBilal', status.idulAdha.bilal);
+                    setInputSafely('adhaFullscreenDur', status.idulAdha.fullscreenDuration ?? 30);
+                    setInputSafely('adhaStandbyDur', status.idulAdha.standbyDuration ?? 30);
+                    setInputSafely('adhaSholatDur', status.idulAdha.sholatDuration ?? 45);
+                    setInputSafely('adhaKhutbahDur', status.idulAdha.khutbahDuration ?? 30);
+                    setInputSafely('adhaSholatMsg', status.idulAdha.sholatMessage || '');
+                    setInputSafely('adhaKhutbahMsg', status.idulAdha.khutbahMessage || '');
+                    renderHolidayTimeSlots('adha', status.idulAdha.timeSlots || []);
+                    setInputSafely('qurbanFullscreenDur', status.idulAdha.infoQurbanFullscreenDuration ?? 30);
+                    setInputSafely('qurbanStandbyDur', status.idulAdha.infoQurbanStandbyDuration ?? 30);
+                    renderHolidayTimeSlots('qurban', status.idulAdha.infoQurbanTimeSlots || []);
                     syncToggleFlag('toggle-info_qurban', !!status.idulAdha.infoQurbanEnabled);
                     renderQurbanGroups(status.idulAdha.qurbanGroups || []);
                 }
@@ -3775,7 +4024,11 @@
             sendCommand('update_ramadhan_full', {
                 currentNight: parseInt(document.getElementById('ramadhanNight')?.value, 10) || 1,
                 clearTakjilNight: true
-            }, '🗑️ Daftar Ta\'jil malam ini dikosongkan');
+            }, '🗑️ Daftar Ta\'jil malam ini dikosongkan', {
+                confirmTitle: 'Kosongkan Donatur Ta\'jil',
+                confirmMessage: `Hapus seluruh donatur Ta'jil malam ke-${parseInt(document.getElementById('ramadhanNight')?.value, 10) || 1}?`,
+                confirmText: 'Ya, Kosongkan'
+            });
         }
 
         function saveRamadhanSirine() {
@@ -3789,15 +4042,100 @@
             }, '🔔 Pengaturan Sirine Ramadhan disimpan!');
         }
 
+        const holidayTimeSlotsCache = { fitri: [], adha: [], qurban: [] };
+        const holidayTimeSlotsSig = { fitri: '', adha: '', qurban: '' };
+        const holidayTimeSlotsDirtyUntil = { fitri: 0, adha: 0, qurban: 0 };
+
+        function holidayTimeSlotsContainerId(kind) {
+            if (kind === 'fitri') return 'fitriTimeSlotsList';
+            if (kind === 'adha') return 'adhaTimeSlotsList';
+            return 'qurbanTimeSlotsList';
+        }
+
+        function renderHolidayTimeSlots(kind, slots, force) {
+            const box = document.getElementById(holidayTimeSlotsContainerId(kind));
+            if (!box) return;
+            if (!force && (Date.now() < holidayTimeSlotsDirtyUntil[kind] || box.contains(document.activeElement))) {
+                return;
+            }
+            const normalized = (Array.isArray(slots) ? slots : []).map((s, idx) => ({
+                id: String(s?.id || `slot_${idx + 1}`),
+                startTime: String(s?.startTime || '06:00'),
+                endTime: String(s?.endTime || '09:00'),
+                enabled: s?.enabled !== false
+            }));
+            const sig = JSON.stringify(normalized);
+            if (!force && sig === holidayTimeSlotsSig[kind]) return;
+            holidayTimeSlotsSig[kind] = sig;
+            holidayTimeSlotsCache[kind] = normalized;
+
+            if (normalized.length === 0) {
+                box.innerHTML = '<div style="font-size:11px;color:var(--text-secondary);padding:6px 8px;border:1px dashed var(--border);border-radius:8px;">Belum ada slot jam. Klik "+ Tambah Slot" untuk menambahkan.</div>';
+                return;
+            }
+            box.innerHTML = normalized.map((slot, idx) => `
+                <div style="display:flex;align-items:center;gap:6px;background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:8px;padding:6px;">
+                    <input type="time" value="${escapeHtml(slot.startTime)}" onchange="updateHolidayTimeSlotField('${kind}', ${idx}, 'startTime', this.value)" style="flex:1;min-width:0;padding:6px;">
+                    <span style="font-size:11px;color:var(--text-secondary);">s/d</span>
+                    <input type="time" value="${escapeHtml(slot.endTime)}" onchange="updateHolidayTimeSlotField('${kind}', ${idx}, 'endTime', this.value)" style="flex:1;min-width:0;padding:6px;">
+                    <button type="button" class="mini-btn ${slot.enabled ? 'on' : ''}" onclick="toggleHolidayTimeSlot('${kind}', ${idx})">${slot.enabled ? 'AKTIF' : 'OFF'}</button>
+                    <button type="button" class="mini-btn del" onclick="removeHolidayTimeSlot('${kind}', ${idx})">✕</button>
+                </div>
+            `).join('');
+        }
+
+        function addHolidayTimeSlot(kind) {
+            holidayTimeSlotsDirtyUntil[kind] = Date.now() + 60000;
+            const next = [...(holidayTimeSlotsCache[kind] || []), {
+                id: 'slot_' + Date.now(),
+                startTime: '06:00',
+                endTime: '09:00',
+                enabled: true
+            }];
+            renderHolidayTimeSlots(kind, next, true);
+        }
+
+        function updateHolidayTimeSlotField(kind, idx, field, value) {
+            holidayTimeSlotsDirtyUntil[kind] = Date.now() + 60000;
+            const list = holidayTimeSlotsCache[kind] || [];
+            if (!list[idx]) return;
+            list[idx][field] = (value || '').trim();
+        }
+
+        function toggleHolidayTimeSlot(kind, idx) {
+            holidayTimeSlotsDirtyUntil[kind] = Date.now() + 60000;
+            const list = [...(holidayTimeSlotsCache[kind] || [])];
+            if (!list[idx]) return;
+            list[idx] = { ...list[idx], enabled: !list[idx].enabled };
+            renderHolidayTimeSlots(kind, list, true);
+        }
+
+        async function removeHolidayTimeSlot(kind, idx) {
+            const ok = await confirmDialog({
+                title: 'Hapus Slot Waktu',
+                message: `Hapus slot waktu ke-${idx + 1}?\nPerubahan berlaku setelah Anda menekan tombol Simpan.`,
+                confirmText: 'Ya, Hapus'
+            });
+            if (!ok) return;
+            holidayTimeSlotsDirtyUntil[kind] = Date.now() + 60000;
+            const list = (holidayTimeSlotsCache[kind] || []).filter((_, i) => i !== idx);
+            renderHolidayTimeSlots(kind, list, true);
+        }
+
         function saveIdulFitri() {
+            holidayTimeSlotsDirtyUntil.fitri = 0;
+            holidayTimeSlotsSig.fitri = '';
             sendCommand('update_idul_fitri', {
                 khotib: document.getElementById('fitriKhotib')?.value.trim(),
                 imam: document.getElementById('fitriImam')?.value.trim(),
                 bilal: document.getElementById('fitriBilal')?.value.trim(),
+                fullscreenDuration: parseInt(document.getElementById('fitriFullscreenDur')?.value, 10) || 30,
+                standbyDuration: parseInt(document.getElementById('fitriStandbyDur')?.value, 10) || 30,
                 sholatDuration: parseInt(document.getElementById('fitriSholatDur')?.value, 10) || 45,
                 khutbahDuration: parseInt(document.getElementById('fitriKhutbahDur')?.value, 10) || 30,
                 sholatMessage: document.getElementById('fitriSholatMsg')?.value.trim(),
-                khutbahMessage: document.getElementById('fitriKhutbahMsg')?.value.trim()
+                khutbahMessage: document.getElementById('fitriKhutbahMsg')?.value.trim(),
+                timeSlots: holidayTimeSlotsCache.fitri || []
             }, '✅ Pengaturan Idul Fitri disimpan!');
         }
 
@@ -3810,11 +4148,30 @@
         }
 
         function saveIdulAdhaPetugas() {
+            holidayTimeSlotsDirtyUntil.adha = 0;
+            holidayTimeSlotsSig.adha = '';
             sendCommand('update_idul_adha', {
                 khotib: document.getElementById('adhaKhotib')?.value.trim(),
                 imam: document.getElementById('adhaImam')?.value.trim(),
-                bilal: document.getElementById('adhaBilal')?.value.trim()
-            }, '✅ Petugas Idul Adha disimpan!');
+                bilal: document.getElementById('adhaBilal')?.value.trim(),
+                fullscreenDuration: parseInt(document.getElementById('adhaFullscreenDur')?.value, 10) || 30,
+                standbyDuration: parseInt(document.getElementById('adhaStandbyDur')?.value, 10) || 30,
+                sholatDuration: parseInt(document.getElementById('adhaSholatDur')?.value, 10) || 45,
+                khutbahDuration: parseInt(document.getElementById('adhaKhutbahDur')?.value, 10) || 30,
+                sholatMessage: document.getElementById('adhaSholatMsg')?.value.trim(),
+                khutbahMessage: document.getElementById('adhaKhutbahMsg')?.value.trim(),
+                timeSlots: holidayTimeSlotsCache.adha || []
+            }, '✅ Pengaturan Idul Adha disimpan!');
+        }
+
+        function saveInfoQurbanSchedule() {
+            holidayTimeSlotsDirtyUntil.qurban = 0;
+            holidayTimeSlotsSig.qurban = '';
+            sendCommand('update_idul_adha', {
+                infoQurbanFullscreenDuration: parseInt(document.getElementById('qurbanFullscreenDur')?.value, 10) || 30,
+                infoQurbanStandbyDuration: parseInt(document.getElementById('qurbanStandbyDur')?.value, 10) || 30,
+                infoQurbanTimeSlots: holidayTimeSlotsCache.qurban || []
+            }, '✅ Jadwal & Rotasi Info Qurban disimpan!');
         }
 
         const MAX_QURBAN_MEMBERS = 7;
@@ -3860,17 +4217,23 @@
             }, '↕️ Urutan tab kelompok diperbarui');
         }
 
-        function deleteQurbanGroup(id) {
+        async function deleteQurbanGroup(id) {
             const idx = qurbanGroupsCache.findIndex(g => g.id === id);
             const grp = qurbanGroupsCache[idx];
             const memberCount = grp && Array.isArray(grp.members) ? grp.members.filter(m => String(m || '').trim()).length : 0;
-            if (memberCount > 0 && !confirm(`Hapus "${grp.groupName || 'Kelompok'}" beserta ${memberCount} anggota?`)) {
-                return;
-            }
+            const groupLabel = (grp && grp.groupName) || 'Kelompok';
+            const ok = await confirmDialog({
+                title: 'Hapus Kelompok Qurban',
+                message: memberCount > 0
+                    ? `Hapus "${groupLabel}" beserta ${memberCount} anggota?\nTindakan ini tidak dapat dibatalkan.`
+                    : `Hapus "${groupLabel}"?\nTindakan ini tidak dapat dibatalkan.`,
+                confirmText: 'Ya, Hapus'
+            });
+            if (!ok) { showToast('Dibatalkan', 'info'); return; }
             const remaining = qurbanGroupsCache.filter(g => g.id !== id);
             activeQurbanGroupId = remaining.length > 0 ? remaining[Math.min(Math.max(idx, 0), remaining.length - 1)].id : null;
             lastQurbanRenderSig = '';
-            sendCommand('update_idul_adha', { deleteGroupId: id }, '🗑️ Kelompok Qurban dihapus');
+            sendCommand('update_idul_adha', { deleteGroupId: id }, '🗑️ Kelompok Qurban dihapus', { confirmed: true });
         }
 
         function addQurbanMember(groupId) {
@@ -3915,11 +4278,18 @@
         }
 
         function deleteQurbanMember(groupId, idx) {
+            const grp = qurbanGroupsCache.find(g => g.id === groupId);
+            const memberName = grp && Array.isArray(grp.members) ? String(grp.members[idx] || '').trim() : '';
             lastQurbanRenderSig = '';
             sendCommand('update_idul_adha', {
                 deleteMemberGroupId: groupId,
                 memberIndex: idx
-            }, '🗑️ Anggota Qurban dihapus');
+            }, '🗑️ Anggota Qurban dihapus', {
+                confirmTitle: 'Hapus Anggota Qurban',
+                confirmMessage: memberName
+                    ? `Hapus anggota "${memberName}" dari kelompok ini?`
+                    : `Hapus anggota nomor ${idx + 1} dari kelompok ini?`
+            });
         }
 
         function renderQurbanGroups(groups, force = false) {
@@ -4352,15 +4722,111 @@
         setInterval(pollStatus, 2000);
         pollStatus();
 
+        // ===== Header notification =====
+        // showToast(message, isError)               -> success / error (backward compatible)
+        // showToast(message, 'success'|'error'|'info', durationMs?) -> explicit variant (duration 0 = sticky)
         let toastTimer = null;
-        function showToast(message = 'Perintah Terkirim!', isError = false) {
+        const TOAST_ICONS = { success: '✅', error: '❌', info: '⏳' };
+        const TOAST_LEADING_EMOJI = /^(\p{Extended_Pictographic}|\p{Regional_Indicator}|[\u2190-\u21FF\u2300-\u23FF\u2460-\u27BF\u2B00-\u2BFF])[\uFE0F\u200D\p{Extended_Pictographic}]*\s*/u;
+
+        function showToast(message = 'Perintah Terkirim!', isError = false, durationMs) {
             const t = document.getElementById('toast');
-            t.textContent = message;
-            t.classList.toggle('error', !!isError);
-            t.classList.add('show');
+            if (!t) return;
+            const msg = String(message ?? '');
+            let variant;
+            if (isError === true || isError === 'error') variant = 'error';
+            else if (isError === 'info') variant = 'info';
+            else if (isError === 'success') variant = 'success';
+            else if (msg.startsWith('❌')) variant = 'error';
+            else if (msg.startsWith('⏳')) variant = 'info';
+            else variant = 'success';
+
+            const lead = msg.match(TOAST_LEADING_EMOJI);
+            const icon = lead ? lead[0].trim() : TOAST_ICONS[variant];
+            const text = lead ? msg.slice(lead[0].length) : msg;
+
+            const iconEl = document.getElementById('toastIcon');
+            const msgEl = document.getElementById('toastMsg');
+            if (iconEl && msgEl) { iconEl.textContent = icon; msgEl.textContent = text || msg; }
+            else t.textContent = msg;
+
+            t.classList.remove('success', 'error', 'info');
+            t.classList.add(variant, 'show');
+            t.setAttribute('role', variant === 'error' ? 'alert' : 'status');
             clearTimeout(toastTimer);
-            toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+            const dur = (typeof durationMs === 'number') ? durationMs : (variant === 'error' ? 4000 : 2800);
+            if (dur > 0) toastTimer = setTimeout(hideToast, dur);
         }
+
+        function hideToast() {
+            clearTimeout(toastTimer);
+            document.getElementById('toast')?.classList.remove('show');
+        }
+
+        // ===== Reusable confirm modal (Promise<boolean>) =====
+        let confirmResolver = null;
+        let confirmPrevFocus = null;
+
+        function confirmDialog({ title = 'Konfirmasi Hapus', message = 'Yakin ingin menghapus data ini?', confirmText = 'Ya, Hapus', cancelText = 'Batal', danger = true, icon } = {}) {
+            const ov = document.getElementById('confirmOverlay');
+            if (!ov) return Promise.resolve(window.confirm(message));
+            // Resolve any pending dialog as cancelled before opening a new one
+            if (confirmResolver) { const r = confirmResolver; confirmResolver = null; r(false); }
+
+            document.getElementById('confirmTitle').textContent = title;
+            document.getElementById('confirmMessage').textContent = message;
+            document.getElementById('confirmIcon').textContent = icon || (danger ? '🗑️' : '❓');
+            document.getElementById('confirmBox').classList.toggle('danger', !!danger);
+            const okBtn = document.getElementById('confirmOkBtn');
+            const cancelBtn = document.getElementById('confirmCancelBtn');
+            okBtn.textContent = confirmText;
+            okBtn.classList.toggle('danger', !!danger);
+            cancelBtn.textContent = cancelText;
+
+            confirmPrevFocus = document.activeElement;
+            ov.classList.add('show');
+            ov.setAttribute('aria-hidden', 'false');
+            setTimeout(() => cancelBtn.focus(), 30);
+
+            return new Promise(resolve => { confirmResolver = resolve; });
+        }
+
+        function closeConfirmDialog(result) {
+            const ov = document.getElementById('confirmOverlay');
+            if (ov) { ov.classList.remove('show'); ov.setAttribute('aria-hidden', 'true'); }
+            const r = confirmResolver;
+            confirmResolver = null;
+            if (confirmPrevFocus && typeof confirmPrevFocus.focus === 'function') {
+                try { confirmPrevFocus.focus({ preventScroll: true }); } catch (_) {}
+            }
+            confirmPrevFocus = null;
+            if (r) r(!!result);
+        }
+
+        (function initConfirmDialog() {
+            const ov = document.getElementById('confirmOverlay');
+            if (!ov) return;
+            document.getElementById('confirmOkBtn').addEventListener('click', (e) => { e.stopPropagation(); closeConfirmDialog(true); });
+            document.getElementById('confirmCancelBtn').addEventListener('click', (e) => { e.stopPropagation(); closeConfirmDialog(false); });
+            ov.addEventListener('click', (e) => { if (e.target === ov) closeConfirmDialog(false); });
+            document.addEventListener('keydown', (e) => {
+                if (!confirmResolver) return;
+                if (e.key === 'Escape' || e.key === 'Esc') {
+                    e.preventDefault(); e.stopPropagation(); closeConfirmDialog(false);
+                } else if (e.key === 'Enter') {
+                    // Enter confirms only when the confirm button is focused or nothing specific is focused;
+                    // Enter on the focused Batal button cancels (safe default).
+                    e.preventDefault(); e.stopPropagation();
+                    closeConfirmDialog(document.activeElement !== document.getElementById('confirmCancelBtn'));
+                } else if (e.key === 'Tab' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                    // Keep focus trapped between the two buttons
+                    e.preventDefault();
+                    const ok = document.getElementById('confirmOkBtn');
+                    const cancel = document.getElementById('confirmCancelBtn');
+                    (document.activeElement === cancel ? ok : cancel).focus();
+                }
+            }, true);
+        })();
 
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {

@@ -384,6 +384,7 @@ fun OverlayTextSettingsTab(
     actions: SettingsActions
 ) {
     val palette = LocalJwsTheme.current
+    val confirmDelete = rememberDeleteConfirm(actions)
     var newTitle by remember { mutableStateOf("") }
     var newMessage by remember { mutableStateOf("") }
 
@@ -393,9 +394,7 @@ fun OverlayTextSettingsTab(
             prev.copy(
                 floatingOverlays = updated,
                 overlayTextList = updated.map { it.message },
-                slideGroups = prev.slideGroups.map { grp ->
-                    grp.copy(overlayIds = grp.overlayIds.filter { it in validIds })
-                }
+                slideGroups = prev.pruneGroupOverlays(validIds)
             )
         }
     }
@@ -437,7 +436,9 @@ fun OverlayTextSettingsTab(
                         onClick = {
                             val trimmedTitle = newTitle.trim()
                             val trimmedMsg = newMessage.trim()
-                            if (trimmedTitle.isNotBlank() || trimmedMsg.isNotBlank()) {
+                            if (trimmedTitle.isBlank() && trimmedMsg.isBlank()) {
+                                actions.onPostStatusMessage("❌ Isi judul atau pesan Floating Overlay terlebih dahulu!")
+                            } else {
                                 val nextNum = settings.floatingOverlays.size + 1
                                 val item = FloatingOverlayItem(
                                     id = "overlay_${System.currentTimeMillis()}",
@@ -445,6 +446,7 @@ fun OverlayTextSettingsTab(
                                     message = trimmedMsg
                                 )
                                 syncOverlays(settings.floatingOverlays + item)
+                                actions.onPostStatusMessage("✅ Floating Overlay '${item.title}' ditambahkan.")
                                 newTitle = ""
                                 newMessage = ""
                             }
@@ -497,7 +499,13 @@ fun OverlayTextSettingsTab(
                                 icon = Icons.Default.Delete,
                                 isDanger = true,
                                 onClick = {
-                                    syncOverlays(settings.floatingOverlays.filterIndexed { i, _ -> i != idx })
+                                    val overlayLabel = item.title.ifBlank { "Overlay #${idx + 1}" }
+                                    confirmDelete(
+                                        itemLabel = "floating overlay",
+                                        detail = overlayLabel
+                                    ) {
+                                        syncOverlays(settings.floatingOverlays.filterIndexed { i, _ -> i != idx })
+                                    }
                                 }
                             )
                         }
@@ -526,6 +534,7 @@ fun InfoAndPhbiSettingsTab(
     actions: SettingsActions
 ) {
     val palette = LocalJwsTheme.current
+    val confirmDelete = rememberDeleteConfirm(actions)
     var subTab by remember { mutableStateOf("umum") }
 
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -561,6 +570,7 @@ fun InfoAndPhbiSettingsTab(
                                 enabled = true
                             )
                             actions.onUpdateSettings { prev -> prev.copy(mosqueInfoList = prev.mosqueInfoList + newItem) }
+                            actions.onPostStatusMessage("✅ Kartu informasi baru ditambahkan.")
                         }
                     )
                 }
@@ -629,8 +639,14 @@ fun InfoAndPhbiSettingsTab(
                                 icon = Icons.Default.Delete,
                                 isDanger = true,
                                 onClick = {
-                                    actions.onUpdateSettings { prev ->
-                                        prev.copy(mosqueInfoList = prev.mosqueInfoList.filterIndexed { i, _ -> i != idx })
+                                    val infoTitle = item.title.ifBlank { "Info #${idx + 1}" }
+                                    confirmDelete(
+                                        itemLabel = "kartu informasi",
+                                        detail = infoTitle
+                                    ) {
+                                        actions.onUpdateSettings { prev ->
+                                            prev.copy(mosqueInfoList = prev.mosqueInfoList.filterIndexed { i, _ -> i != idx })
+                                        }
                                     }
                                 }
                             )
@@ -649,15 +665,25 @@ fun InfoAndPhbiSettingsTab(
                             label = "Reset Default",
                             icon = Icons.Default.Refresh,
                             onClick = {
-                                actions.onUpdateSettings { prev ->
-                                    prev.copy(
-                                        infoSettings = InfoDisplaySettings(
-                                            enableSunnahFasting = true,
-                                            lookaheadDays = 60,
-                                            islamicEvents = InfoDisplaySettings.defaultIslamicEvents()
-                                        )
+                                confirmDelete.request(
+                                    ConfirmRequest(
+                                        title = "Reset Default Agenda PHBI?",
+                                        message = "Semua agenda PHBI kustom akan dihapus dan dikembalikan ke daftar bawaan.",
+                                        confirmLabel = "Ya, Reset",
+                                        successMessage = "🔄 Daftar Agenda PHBI dikembalikan ke default.",
+                                        onConfirm = {
+                                            actions.onUpdateSettings { prev ->
+                                                prev.copy(
+                                                    infoSettings = InfoDisplaySettings(
+                                                        enableSunnahFasting = true,
+                                                        lookaheadDays = 60,
+                                                        islamicEvents = InfoDisplaySettings.defaultIslamicEvents()
+                                                    )
+                                                )
+                                            }
+                                        }
                                     )
-                                }
+                                )
                             }
                         )
                         HybridButton(
@@ -676,6 +702,7 @@ fun InfoAndPhbiSettingsTab(
                                 actions.onUpdateSettings { prev ->
                                     prev.copy(infoSettings = prev.infoSettings.copy(islamicEvents = listOf(ev) + prev.infoSettings.islamicEvents))
                                 }
+                                actions.onPostStatusMessage("✅ Agenda PHBI baru ditambahkan.")
                             }
                         )
                     }
@@ -749,8 +776,14 @@ fun InfoAndPhbiSettingsTab(
                                 icon = Icons.Default.Delete,
                                 isDanger = true,
                                 onClick = {
-                                    actions.onUpdateSettings { prev ->
-                                        prev.copy(infoSettings = prev.infoSettings.copy(islamicEvents = prev.infoSettings.islamicEvents.filterIndexed { i, _ -> i != idx }))
+                                    val evLabel = ev.name.ifBlank { "Agenda #${idx + 1}" }
+                                    confirmDelete(
+                                        itemLabel = "agenda PHBI",
+                                        detail = evLabel
+                                    ) {
+                                        actions.onUpdateSettings { prev ->
+                                            prev.copy(infoSettings = prev.infoSettings.copy(islamicEvents = prev.infoSettings.islamicEvents.filterIndexed { i, _ -> i != idx }))
+                                        }
                                     }
                                 }
                             )
@@ -980,7 +1013,7 @@ fun VisualStyleSettingsTab(
 
         HybridSectionCard(
             title = "Tata Letak, Skala 1080p & Carousel Jadwal",
-            subtitle = "Tekan ◀ ▶ pada baris stepper untuk mengubah tata letak atau skala seketika"
+            subtitle = "Tekan OK lalu ◀ ▶ pada baris stepper untuk mengubah tata letak atau skala"
         ) {
             HybridInlineOptionStepper(
                 label = "Posisi Tata Letak Jadwal Sholat",
@@ -1156,6 +1189,7 @@ fun OverlayAndInfoSettingsTab(
             }
         }
         "screenTexts" -> {
+            val confirmReset = rememberDeleteConfirm(actions)
             HybridSideDrawer(
                 title = "Teks Hadits & Pesan Layar",
                 subtitle = "Kosongkan kotak bila ingin menyembunyikan teks/hadits pada layar terkait",
@@ -1166,7 +1200,17 @@ fun OverlayAndInfoSettingsTab(
                         label = "Reset Default",
                         icon = Icons.Default.Refresh,
                         onClick = {
-                            actions.onUpdateSettings { it.copy(screenTexts = ScreenTextsSettings()) }
+                            confirmReset.request(
+                                ConfirmRequest(
+                                    title = "Reset Default Teks Layar?",
+                                    message = "Semua 11 teks Hadits & pesan layar akan dikembalikan ke teks bawaan.",
+                                    confirmLabel = "Ya, Reset",
+                                    successMessage = "🔄 Teks Hadits & Pesan Layar dikembalikan ke default.",
+                                    onConfirm = {
+                                        actions.onUpdateSettings { it.copy(screenTexts = ScreenTextsSettings()) }
+                                    }
+                                )
+                            )
                         }
                     )
                 }

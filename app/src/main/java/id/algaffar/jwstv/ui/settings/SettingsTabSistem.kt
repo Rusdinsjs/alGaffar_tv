@@ -62,6 +62,7 @@ import id.algaffar.jwstv.ui.theme.LocalJwsTheme
 @Composable
 fun RemoteNetworkSettingsTab(actions: SettingsActions) {
     val palette = LocalJwsTheme.current
+    val confirmAction = rememberDeleteConfirm(actions)
     val qrBmp = remember(actions.remoteQrPairingUrl) {
         if (actions.remoteQrPairingUrl.isNotBlank()) generateQrBitmap(actions.remoteQrPairingUrl, 340) else null
     }
@@ -143,7 +144,16 @@ fun RemoteNetworkSettingsTab(actions: SettingsActions) {
                             label = "Regenerate Token",
                             icon = Icons.Default.Refresh,
                             isDanger = true,
-                            onClick = actions.onRegenerateRemoteToken
+                            onClick = {
+                                confirmAction.request(
+                                    ConfirmRequest(
+                                        title = "Buat Token Remote Baru?",
+                                        message = "Semua perangkat HP yang sedang terhubung akan otomatis terputus dan harus memindai QR Code ulang.",
+                                        confirmLabel = "Ya, Buat Token Baru",
+                                        onConfirm = actions.onRegenerateRemoteToken
+                                    )
+                                )
+                            }
                         )
                     }
                     if (actions.deviceCode.isNotBlank()) {
@@ -186,6 +196,7 @@ fun UserManagementSettingsTab(
     actions: SettingsActions
 ) {
     val palette = LocalJwsTheme.current
+    val confirmDelete = rememberDeleteConfirm(actions)
     var newUsername by remember { mutableStateOf("") }
     var newPin by remember { mutableStateOf("") }
     var newRole by remember { mutableStateOf(UserRole.ADMIN) }
@@ -234,8 +245,13 @@ fun UserManagementSettingsTab(
                             icon = Icons.Default.Delete,
                             isDanger = true,
                             onClick = {
-                                actions.onUpdateSettings { prev ->
-                                    prev.copy(users = prev.users.filterNot { it.id == acc.id })
+                                confirmDelete(
+                                    itemLabel = "akun pengurus",
+                                    detail = acc.username
+                                ) {
+                                    actions.onUpdateSettings { prev ->
+                                        prev.copy(users = prev.users.filterNot { it.id == acc.id })
+                                    }
                                 }
                             }
                         )
@@ -283,19 +299,27 @@ fun UserManagementSettingsTab(
                     isPrimary = true,
                     enabled = newUsername.isNotBlank() && newPin.length >= 4,
                     onClick = {
-                        val acc = UserAccount(
-                            id = "user-${System.currentTimeMillis()}",
-                            username = newUsername.trim(),
-                            pinHash = AuthManager.hashPinPbkdf2(newPin),
-                            role = newRole.id
-                        )
-                        actions.onUpdateSettings { prev ->
-                            prev.copy(
-                                users = prev.users.filterNot { it.username.equals(acc.username, ignoreCase = true) } + acc
+                        val cleanName = newUsername.trim()
+                        if (cleanName.isBlank()) {
+                            actions.onPostStatusMessage("❌ Username tidak boleh kosong!")
+                        } else if (newPin.length < 4) {
+                            actions.onPostStatusMessage("❌ PIN minimal 4 digit angka!")
+                        } else {
+                            val acc = UserAccount(
+                                id = "user-${System.currentTimeMillis()}",
+                                username = cleanName,
+                                pinHash = AuthManager.hashPinPbkdf2(newPin),
+                                role = newRole.id
                             )
+                            actions.onUpdateSettings { prev ->
+                                prev.copy(
+                                    users = prev.users.filterNot { it.username.equals(acc.username, ignoreCase = true) } + acc
+                                )
+                            }
+                            actions.onPostStatusMessage("✅ Akun '${acc.username}' (${newRole.displayLabel}) berhasil disimpan.")
+                            newUsername = ""
+                            newPin = ""
                         }
-                        newUsername = ""
-                        newPin = ""
                     }
                 )
             }
@@ -309,6 +333,7 @@ fun BackupRestoreSettingsTab(
     actions: SettingsActions
 ) {
     val palette = LocalJwsTheme.current
+    val confirmAction = rememberDeleteConfirm(actions)
     val health = actions.storageHealth
     val statusColor = if (health.isLowStorage) Color(0xFFEF4444) else Color(0xFF10B981)
     val usedFraction = (health.internalUsedPercent / 100f).coerceIn(0f, 1f)
@@ -399,7 +424,20 @@ fun BackupRestoreSettingsTab(
                     },
                     icon = Icons.Default.CleaningServices,
                     isDanger = health.orphanFileCount > 0,
-                    onClick = actions.onCleanOrphanMedia
+                    onClick = {
+                        confirmAction.request(
+                            ConfirmRequest(
+                                title = "Bersihkan File Tidak Terpakai?",
+                                message = if (health.orphanFileCount > 0) {
+                                    "Sebanyak ${health.orphanFileCount} file media (${MediaStorageManager.formatByteSize(health.orphanBytes)}) yang tidak digunakan lagi akan dihapus permanen."
+                                } else {
+                                    "Periksa dan hapus file media tidak terpakai dari penyimpanan internal?"
+                                },
+                                confirmLabel = "Ya, Bersihkan",
+                                onConfirm = actions.onCleanOrphanMedia
+                            )
+                        )
+                    }
                 )
             }
 
@@ -526,7 +564,16 @@ fun BackupRestoreSettingsTab(
                         label = "Reboot TV Box Sekarang",
                         icon = Icons.Default.Refresh,
                         isDanger = true,
-                        onClick = actions.onTriggerDeviceRebootNow
+                        onClick = {
+                            confirmAction.request(
+                                ConfirmRequest(
+                                    title = "Reboot TV Box Sekarang?",
+                                    message = "Perangkat Android TV / STB akan dimulai ulang. Layar TV akan padam sementara.",
+                                    confirmLabel = "Ya, Reboot",
+                                    onConfirm = actions.onTriggerDeviceRebootNow
+                                )
+                            )
+                        }
                     )
                 }
             }
@@ -661,8 +708,9 @@ private fun StorageStatBox(
 }
 
 @Composable
-fun LogViewerSettingsTab() {
+fun LogViewerSettingsTab(actions: SettingsActions? = null) {
     val palette = LocalJwsTheme.current
+    val confirmController = LocalConfirmDialogController.current
     val allLogs by AppLogger.logsFlow.collectAsState()
     var searchQuery by remember { mutableStateOf("") }
     var levelFilter by remember { mutableStateOf("all") }
@@ -685,7 +733,21 @@ fun LogViewerSettingsTab() {
                 label = "Bersihkan Log",
                 icon = Icons.Default.Delete,
                 isDanger = true,
-                onClick = { AppLogger.clear() }
+                onClick = {
+                    val req = ConfirmRequest(
+                        title = "Bersihkan Log Aktivitas?",
+                        message = "Semua catatan log aktivitas sistem (${allLogs.size} baris) akan dihapus.",
+                        confirmLabel = "Ya, Bersihkan",
+                        successMessage = "🗑️ Log aktivitas sistem berhasil dibersihkan.",
+                        onConfirm = { AppLogger.clear() }
+                    )
+                    if (confirmController != null) {
+                        confirmController.request(req)
+                    } else {
+                        AppLogger.clear()
+                        actions?.onPostStatusMessage(req.successMessage)
+                    }
+                }
             )
         }
     ) {
@@ -900,7 +962,7 @@ fun RemoteHelpSettingsTab() {
     val shortcuts = listOf(
         "Panel Kiri (▲ ▼)" to "Ganti kategori utama (pratinjau panel kanan langsung berubah tanpa OK)",
         "Masuk / Kembali" to "Tekan ▶ atau OK untuk masuk Panel Kanan • Tekan ◀ atau BACK untuk kembali ke Kategori",
-        "Stepper & Slider" to "Fokus 1 baris lalu tekan ◀ ▶ untuk ubah angka/opsi/volume langsung di tempat",
+        "Stepper & Slider" to "Fokus baris, tekan OK untuk mode edit, lalu ◀ ▶ untuk ubah nilai (OK/BACK selesai)",
         "Laci Samping (Level 3)" to "Opsi lanjutan (Tahapan Sholat, Qurban, Saklar) terbuka di laci kanan dengan focus trap",
         "Mouse + Keyboard" to "Hover mouse otomatis memindahkan fokus D-Pad agar transisi mouse ↔ remote mulus",
         "Remote PWA (Port 1421)" to "Struktur menu 100% sama dengan TV; layar lebar memakai Two-Pane, HP memakai Bottom Nav"
@@ -967,7 +1029,7 @@ fun AccessAndInputSettingsTab(
         ) {
             HybridInlineOptionStepper(
                 label = "Mode Keyboard Virtual (On-Screen Keyboard)",
-                description = "Tekan ◀ ▶ untuk beralih antara Otomatis, Nonaktif, atau Selalu Aktif",
+                description = "Tekan OK lalu ◀ ▶ untuk beralih antara Otomatis, Nonaktif, atau Selalu Aktif",
                 options = listOf(
                     VirtualKeyboardPolicy.MODE_AUTO to "Otomatis (Ikuti Keyboard PC)",
                     VirtualKeyboardPolicy.MODE_DISABLED to "Nonaktif (Keyboard PC Saja)",
@@ -1051,6 +1113,7 @@ fun LogsAndDeviceSettingsTab(
     actions: SettingsActions,
     activeRole: UserRole = UserRole.ADMIN
 ) {
+    val confirmAction = rememberDeleteConfirm(actions)
     var showHelpDrawer by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -1094,14 +1157,24 @@ fun LogsAndDeviceSettingsTab(
                         label = "Reboot STB Android",
                         icon = Icons.Default.PowerSettingsNew,
                         isDanger = true,
-                        onClick = actions.onTriggerDeviceRebootNow,
+                        onClick = {
+                            confirmAction.request(
+                                ConfirmRequest(
+                                    title = "Konfirmasi Reboot STB",
+                                    message = "Yakin ingin me-reboot perangkat Android TV / STB sekarang? Tampilan layar masjid akan mati sesaat sampai sistem menyala kembali.",
+                                    confirmLabel = "Ya, Reboot",
+                                    isDanger = true,
+                                    onConfirm = actions.onTriggerDeviceRebootNow
+                                )
+                            )
+                        },
                         modifier = Modifier.weight(1f)
                     )
                 }
             }
         }
 
-        LogViewerSettingsTab()
+        LogViewerSettingsTab(actions = actions)
     }
 
     if (showHelpDrawer) {

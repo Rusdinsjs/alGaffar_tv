@@ -45,6 +45,15 @@ class OnlineFinanceManager(
         coerceInputValues = true
     }
 
+    @Volatile
+    private var lastCachedRemote: FinancialSummaryData? = null
+
+    private val financeClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .callTimeout(25, TimeUnit.SECONDS)
+            .build()
+    }
+
     suspend fun fetchFinancialData(
         onlineFinance: OnlineFinanceSettings,
         localJumatKeuangan: JumatKeuanganSettings
@@ -55,33 +64,67 @@ class OnlineFinanceManager(
 
         try {
             val resolvedUrl = normalizeGoogleSheetsUrl(onlineFinance.sheetUrl)
+            if (!isAllowedFinanceUrl(resolvedUrl)) {
+                return@withContext lastCachedRemote ?: buildLocalFallback(localJumatKeuangan)
+            }
             val request = Request.Builder()
                 .url(resolvedUrl)
                 .get()
                 .build()
 
-            httpClient.newCall(request).execute().use { response ->
+            financeClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    return@withContext buildLocalFallback(localJumatKeuangan)
+                    return@withContext lastCachedRemote ?: buildLocalFallback(localJumatKeuangan)
                 }
-                val body = response.body?.string()?.trim().orEmpty()
+                val body = readBoundedBody(response.body, MAX_FINANCE_BODY_BYTES).trim()
                 if (body.isEmpty()) {
-                    return@withContext buildLocalFallback(localJumatKeuangan)
+                    return@withContext lastCachedRemote ?: buildLocalFallback(localJumatKeuangan)
                 }
 
-                if (body.startsWith("{")) {
+                val parsed = if (body.startsWith("{")) {
                     jsonParser.decodeFromString<FinancialSummaryData>(body)
                         .copy(isLocalFallback = false)
                 } else {
                     parseFinanceCsv(body)
                 }
+                lastCachedRemote = parsed
+                parsed
             }
         } catch (_: Exception) {
-            buildLocalFallback(localJumatKeuangan)
+            lastCachedRemote ?: buildLocalFallback(localJumatKeuangan)
         }
     }
 
+    private fun readBoundedBody(body: okhttp3.ResponseBody?, maxBytes: Long): String {
+        if (body == null) return ""
+        val declaredLength = body.contentLength()
+        if (declaredLength > maxBytes) {
+            throw IllegalArgumentException("Ukuran respons keuangan online melebihi batas 2 MB")
+        }
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8 * 1024)
+        var total = 0L
+        body.byteStream().use { input ->
+            var read: Int
+            while (input.read(buf).also { read = it } != -1) {
+                total += read
+                if (total > maxBytes) {
+                    throw IllegalArgumentException("Ukuran respons keuangan online melebihi batas 2 MB")
+                }
+                out.write(buf, 0, read)
+            }
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
     companion object {
+        private const val MAX_FINANCE_BODY_BYTES = 2L * 1024L * 1024L
+
+        fun isAllowedFinanceUrl(url: String): Boolean {
+            val trimmed = url.trim()
+            return trimmed.startsWith("https://", ignoreCase = true)
+        }
+
         /**
          * Auto-converts Google Sheets `/pubhtml` and `/edit` links into direct CSV export URLs.
          */
@@ -99,6 +142,37 @@ class OnlineFinanceManager(
         }
 
         /**
+         * Linear O(n) RFC-4180 CSV line splitter (ReDoS-safe, supports quoted commas & `""` escapes).
+         */
+        internal fun splitCsvLineLinear(line: String): List<String> {
+            val result = mutableListOf<String>()
+            val current = StringBuilder()
+            var inQuotes = false
+            var i = 0
+            while (i < line.length) {
+                val ch = line[i]
+                when {
+                    ch == '"' -> {
+                        if (inQuotes && i + 1 < line.length && line[i + 1] == '"') {
+                            current.append('"')
+                            i++
+                        } else {
+                            inQuotes = !inQuotes
+                        }
+                    }
+                    ch == ',' && !inQuotes -> {
+                        result.add(current.toString().trim())
+                        current.clear()
+                    }
+                    else -> current.append(ch)
+                }
+                i++
+            }
+            result.add(current.toString().trim())
+            return result
+        }
+
+        /**
          * Parses CSV rows with columns: `Tanggal, Keterangan, Masuk, Keluar`.
          * Handles quoted fields containing commas and Indonesian IDR formatting (`1.500.000` -> `1500000`).
          */
@@ -108,11 +182,10 @@ class OnlineFinanceManager(
                 return FinancialSummaryData(lastUpdated = todayDateStr, isLocalFallback = false)
             }
 
-            val csvSplitRegex = Regex(""",(?=(?:[^"]*"[^"]*")*[^"]*$)""")
             val transactions = mutableListOf<FinancialTransactionItem>()
 
             for (line in lines.drop(1)) {
-                val cols = line.split(csvSplitRegex).map { it.trim().removeSurrounding("\"").trim() }
+                val cols = splitCsvLineLinear(line)
                 val date = cols.getOrNull(0).orEmpty()
                 val description = cols.getOrNull(1).orEmpty()
                 val masuk = parseIdrAmount(cols.getOrNull(2))

@@ -464,6 +464,8 @@ fun OnlineFinanceFullscreen(
  * Reusable Online Finance Card Content shared between [OnlineFinanceFullscreen]
  * and the `online_finance` System Slide inside Main Standby (`1440 x 675 dp`).
  */
+private val sharedOnlineFinanceManager: OnlineFinanceManager by lazy { OnlineFinanceManager() }
+
 @Composable
 fun OnlineFinanceCardContent(
     snapshot: JwsRuntimeSnapshot,
@@ -472,7 +474,7 @@ fun OnlineFinanceCardContent(
 ) {
     val palette = LocalJwsTheme.current
     val settings = snapshot.settings
-    val financeManager = remember { OnlineFinanceManager() }
+    val financeManager = sharedOnlineFinanceManager
     var financialData by remember {
         mutableStateOf(
             OnlineFinanceManager.buildLocalFallback(
@@ -741,6 +743,7 @@ private fun NativeHlsLivePlayer(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    var retryAttempt by remember(hlsUrl) { androidx.compose.runtime.mutableIntStateOf(0) }
     val player = remember(context) {
         ExoPlayer.Builder(context).build().apply {
             repeatMode = Player.REPEAT_MODE_ONE
@@ -748,17 +751,44 @@ private fun NativeHlsLivePlayer(
         }
     }
 
-    LaunchedEffect(hlsUrl, muted) {
+    LaunchedEffect(muted) {
         player.volume = if (muted) 0f else 1f
+    }
+
+    LaunchedEffect(hlsUrl, retryAttempt) {
+        if (retryAttempt > 0) {
+            val backoffMs = (3_000L shl (retryAttempt - 1).coerceAtMost(3)).coerceAtMost(24_000L)
+            kotlinx.coroutines.delay(backoffMs)
+        }
         player.setMediaItem(MediaItem.fromUri(hlsUrl))
         player.prepare()
         player.play()
     }
 
-    DisposableEffect(player) {
+    DisposableEffect(player, hlsUrl) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY && retryAttempt != 0) {
+                    retryAttempt = 0
+                }
+            }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                id.algaffar.jwstv.data.logging.AppLogger.error(
+                    "NativeHlsLivePlayer",
+                    "HLS playback error (attempt ${retryAttempt + 1}/5): ${error.errorCodeName} - ${error.message}"
+                )
+                if (retryAttempt < 5) {
+                    retryAttempt += 1
+                }
+            }
+        }
+        player.addListener(listener)
         onDispose {
             runCatching {
+                player.removeListener(listener)
                 player.stop()
+                player.clearMediaItems()
                 player.release()
             }
         }
@@ -780,6 +810,9 @@ private fun NativeHlsLivePlayer(
             if (view.player !== player) {
                 view.player = player
             }
+        },
+        onRelease = { view ->
+            view.player = null
         },
         modifier = modifier
     )

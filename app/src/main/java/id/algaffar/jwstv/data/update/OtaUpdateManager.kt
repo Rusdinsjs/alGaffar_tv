@@ -58,7 +58,10 @@ class OtaUpdateManager(
         manifestUrl: String = AppEndpoints.OTA_MANIFEST_URL
     ): Result<OtaCheckResult> = withContext(Dispatchers.IO) {
         runCatching {
-            val req = Request.Builder().url(manifestUrl).get().build()
+            require(manifestUrl.trim().startsWith("https://", ignoreCase = true)) {
+                "URL manifest OTA wajib menggunakan HTTPS demi keamanan perangkat STB."
+            }
+            val req = Request.Builder().url(manifestUrl.trim()).get().build()
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) {
                     throw IllegalStateException("Server OTA merespons HTTP ${resp.code}")
@@ -66,6 +69,14 @@ class OtaUpdateManager(
                 val body = resp.body?.string()?.trim().orEmpty()
                 if (body.isEmpty()) throw IllegalStateException("Manifest OTA kosong")
                 val manifest = json.decodeFromString<OtaManifest>(body)
+                if (Build.VERSION.SDK_INT > 0 && Build.VERSION.SDK_INT < manifest.minAndroidSdk) {
+                    return@runCatching OtaCheckResult(
+                        hasUpdate = false,
+                        currentVersionCode = currentVersionCode,
+                        manifest = manifest,
+                        message = "Pembaruan v${manifest.versionName} membutuhkan Android API ${manifest.minAndroidSdk}+ (perangkat ini API ${Build.VERSION.SDK_INT})."
+                    )
+                }
                 val hasUpdate = manifest.versionCode > currentVersionCode && manifest.apkUrl.isNotBlank()
                 val msg = if (hasUpdate) {
                     "Pembaruan tersedia: v${manifest.versionName} (Build ${manifest.versionCode})"
@@ -88,57 +99,75 @@ class OtaUpdateManager(
         onProgress: (percent: Int) -> Unit = {}
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            require(manifest.apkUrl.startsWith("https://", ignoreCase = true)) {
+            require(manifest.apkUrl.trim().startsWith("https://", ignoreCase = true)) {
                 "URL APK OTA wajib menggunakan HTTPS demi keamanan perangkat STB."
+            }
+            require(isValidSha256Hex(manifest.sha256)) {
+                "Manifest OTA wajib menyertakan checksum SHA-256 (64 karakter hex) yang valid."
+            }
+            if (Build.VERSION.SDK_INT > 0 && Build.VERSION.SDK_INT < manifest.minAndroidSdk) {
+                throw IllegalStateException(
+                    "APK membutuhkan Android API ${manifest.minAndroidSdk}+ (perangkat ini API ${Build.VERSION.SDK_INT})."
+                )
             }
             targetDir.mkdirs()
             val outFile = File(targetDir, "algaffar_tv_${manifest.versionCode}.apk")
             val tmpFile = File(targetDir, "algaffar_tv_${manifest.versionCode}.apk.tmp")
 
-            val req = Request.Builder().url(manifest.apkUrl).get().build()
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    throw IllegalStateException("Gagal mengunduh APK (HTTP ${resp.code})")
-                }
-                val body = resp.body ?: throw IllegalStateException("Body APK kosong")
-                val totalBytes = body.contentLength()
-                var downloaded = 0L
-                val buf = ByteArray(64 * 1024)
-                body.byteStream().use { input ->
-                    FileOutputStream(tmpFile).use { fos ->
-                        var read: Int
-                        while (input.read(buf).also { read = it } != -1) {
-                            fos.write(buf, 0, read)
-                            downloaded += read
-                            if (totalBytes > 0L) {
-                                onProgress(((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100))
+            try {
+                val req = Request.Builder().url(manifest.apkUrl.trim()).get().build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        throw IllegalStateException("Gagal mengunduh APK (HTTP ${resp.code})")
+                    }
+                    val body = resp.body ?: throw IllegalStateException("Body APK kosong")
+                    val totalBytes = body.contentLength()
+                    if (totalBytes > MAX_APK_BYTES) {
+                        throw IllegalArgumentException("Ukuran APK melebihi batas maksimal 180 MB")
+                    }
+                    var downloaded = 0L
+                    val buf = ByteArray(64 * 1024)
+                    body.byteStream().use { input ->
+                        FileOutputStream(tmpFile).use { fos ->
+                            var read: Int
+                            while (input.read(buf).also { read = it } != -1) {
+                                downloaded += read
+                                if (downloaded > MAX_APK_BYTES) {
+                                    throw IllegalArgumentException("Ukuran APK melebihi batas maksimal 180 MB")
+                                }
+                                fos.write(buf, 0, read)
+                                if (totalBytes > 0L) {
+                                    onProgress(((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100))
+                                }
                             }
+                            fos.flush()
                         }
-                        fos.flush()
                     }
                 }
-            }
 
-            if (manifest.sha256.isNotBlank()) {
                 val actualHash = computeFileSha256(tmpFile)
                 if (!verifySha256(actualHash, manifest.sha256)) {
-                    tmpFile.delete()
                     throw SecurityException(
                         "Verifikasi SHA-256 APK gagal! File dibatalkan demi keamanan."
                     )
                 }
-            }
 
-            if (outFile.exists()) outFile.delete()
-            if (!tmpFile.renameTo(outFile)) {
-                tmpFile.copyTo(outFile, overwrite = true)
-                tmpFile.delete()
+                verifyApkPackageMatchesSelf(tmpFile)
+
+                if (outFile.exists()) outFile.delete()
+                if (!tmpFile.renameTo(outFile)) {
+                    tmpFile.copyTo(outFile, overwrite = true)
+                    tmpFile.delete()
+                }
+                outFile
+            } catch (t: Throwable) {
+                runCatching { tmpFile.delete() }
+                throw t
             }
-            outFile
         }
     }
 
-    fun stageOfflineApk(inputStream: InputStream, targetDir: File, maxBytes: Long = 180L * 1024L * 1024L): Result<File> {
+    fun stageOfflineApk(inputStream: InputStream, targetDir: File, maxBytes: Long = MAX_APK_BYTES): Result<File> {
         return runCatching {
             targetDir.mkdirs()
             val outFile = File(targetDir, "algaffar_tv_offline_update.apk")
@@ -166,6 +195,7 @@ class OtaUpdateManager(
                 if (header[0] != 0x50.toByte() || header[1] != 0x4B.toByte()) {
                     throw IllegalArgumentException("File bukan arsip APK yang valid")
                 }
+                verifyApkPackageMatchesSelf(tmpFile)
                 if (outFile.exists()) outFile.delete()
                 if (!tmpFile.renameTo(outFile)) {
                     tmpFile.copyTo(outFile, overwrite = true)
@@ -179,16 +209,51 @@ class OtaUpdateManager(
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun verifyApkPackageMatchesSelf(apkFile: File) {
+        val ctx = context ?: return
+        val archiveInfo = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ctx.packageManager.getPackageArchiveInfo(
+                    apkFile.absolutePath,
+                    android.content.pm.PackageManager.PackageInfoFlags.of(0L)
+                )
+            } else {
+                ctx.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
+            }
+        }.getOrNull()
+        if (archiveInfo != null && archiveInfo.packageName != ctx.packageName) {
+            throw SecurityException(
+                "APK ditolak: packageName '${archiveInfo.packageName}' tidak cocok dengan '${ctx.packageName}'."
+            )
+        }
+    }
+
     fun launchApkInstaller(
         apkFile: File,
         onBeforeSystemInstaller: (() -> Unit)? = null
     ): Result<Unit> = runCatching {
         val ctx = context ?: throw IllegalStateException("Android Context tidak tersedia")
         require(apkFile.exists() && apkFile.isFile) { "File APK tidak ditemukan: ${apkFile.name}" }
+        verifyApkPackageMatchesSelf(apkFile)
 
         if (JwsDeviceAdminReceiver.isDeviceOwner(ctx)) {
             val silentResult = runCatching { installSilentlyAsDeviceOwner(ctx, apkFile) }
             if (silentResult.isSuccess) return@runCatching
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ctx.packageManager.canRequestPackageInstalls()) {
+            onBeforeSystemInstaller?.invoke()
+            val permIntent = Intent(
+                android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${ctx.packageName}")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            ctx.startActivity(permIntent)
+            throw IllegalStateException(
+                "Izin 'Instal aplikasi tidak dikenal' belum aktif. Silakan aktifkan pada layar Pengaturan Android lalu ulangi instalasi."
+            )
         }
 
         onBeforeSystemInstaller?.invoke()
@@ -209,29 +274,40 @@ class OtaUpdateManager(
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(ctx.packageName)
         val sessionId = packageInstaller.createSession(params)
-        packageInstaller.openSession(sessionId).use { session ->
-            session.openWrite("ota_update.apk", 0, apkFile.length()).use { out ->
-                FileInputStream(apkFile).use { input ->
-                    val buf = ByteArray(64 * 1024)
-                    var read: Int
-                    while (input.read(buf).also { read = it } != -1) {
-                        out.write(buf, 0, read)
+        try {
+            packageInstaller.openSession(sessionId).use { session ->
+                session.openWrite("ota_update.apk", 0, apkFile.length()).use { out ->
+                    FileInputStream(apkFile).use { input ->
+                        val buf = ByteArray(64 * 1024)
+                        var read: Int
+                        while (input.read(buf).also { read = it } != -1) {
+                            out.write(buf, 0, read)
+                        }
+                        session.fsync(out)
                     }
-                    session.fsync(out)
                 }
+                val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                } else {
+                    PendingIntent.FLAG_UPDATE_CURRENT
+                }
+                val statusIntent = Intent(ACTION_OTA_INSTALL_STATUS).setPackage(ctx.packageName)
+                val pendingIntent = PendingIntent.getBroadcast(ctx, sessionId, statusIntent, flags)
+                session.commit(pendingIntent.intentSender)
             }
-            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-            } else {
-                PendingIntent.FLAG_UPDATE_CURRENT
-            }
-            val statusIntent = Intent("id.algaffar.jwstv.OTA_INSTALL_STATUS").setPackage(ctx.packageName)
-            val pendingIntent = PendingIntent.getBroadcast(ctx, sessionId, statusIntent, flags)
-            session.commit(pendingIntent.intentSender)
+        } catch (t: Throwable) {
+            runCatching { packageInstaller.abandonSession(sessionId) }
+            throw t
         }
     }
 
     companion object {
+        const val ACTION_OTA_INSTALL_STATUS = "id.algaffar.jwstv.OTA_INSTALL_STATUS"
+        private const val MAX_APK_BYTES = 180L * 1024L * 1024L
+        private val SHA256_HEX_REGEX = Regex("^[0-9a-fA-F]{64}$")
+
+        fun isValidSha256Hex(hex: String): Boolean = SHA256_HEX_REGEX.matches(hex.trim())
+
         fun computeFileSha256(file: File): String {
             val md = MessageDigest.getInstance("SHA-256")
             val buf = ByteArray(64 * 1024)

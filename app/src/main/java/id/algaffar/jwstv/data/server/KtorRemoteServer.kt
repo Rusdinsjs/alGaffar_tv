@@ -9,6 +9,7 @@ import id.algaffar.jwstv.data.media.MediaStorageManager
 import id.algaffar.jwstv.data.media.StorageHealthSnapshot
 import id.algaffar.jwstv.domain.model.AppState
 import id.algaffar.jwstv.domain.model.AppStateSettings
+import id.algaffar.jwstv.domain.model.TimeSlot
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
@@ -83,6 +84,26 @@ data class RemoteCommandPayload(
             (el as? JsonPrimitive)?.contentOrNull?.let { KtorRemoteServer.sanitizeInput(it, maxLen) }
         }
     }
+
+    fun timeSlotsArg(key: String, maxItems: Int = 20): List<TimeSlot>? {
+        val arr = rawJson[key] as? JsonArray ?: return null
+        return arr.take(maxItems).mapIndexedNotNull { idx, el ->
+            val obj = el as? JsonObject ?: return@mapIndexedNotNull null
+            val startTime = (obj["startTime"] as? JsonPrimitive)?.contentOrNull?.trim()?.take(10)
+                ?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
+            val endTime = (obj["endTime"] as? JsonPrimitive)?.contentOrNull?.trim()?.take(10)
+                ?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
+            val slotId = (obj["id"] as? JsonPrimitive)?.contentOrNull?.trim()?.take(40)
+                ?.takeIf { it.isNotBlank() } ?: "slot_${idx + 1}"
+            val enabled = (obj["enabled"] as? JsonPrimitive)?.booleanOrNull ?: true
+            TimeSlot(
+                id = slotId,
+                startTime = startTime,
+                endTime = endTime,
+                enabled = enabled
+            )
+        }
+    }
 }
 
 /**
@@ -91,7 +112,8 @@ data class RemoteCommandPayload(
  */
 class IpRateLimiter(
     private val maxRequests: Int = 180,
-    private val windowMillis: Long = 60_000L
+    private val windowMillis: Long = 60_000L,
+    private val maxBuckets: Int = 1_024
 ) {
     private data class Bucket(
         var windowStartMs: Long,
@@ -99,9 +121,17 @@ class IpRateLimiter(
     )
 
     private val buckets = ConcurrentHashMap<String, Bucket>()
+    private var lastCleanupMs: Long = 0L
 
     @Synchronized
     fun isAllowed(clientIp: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (buckets.size >= maxBuckets || nowMs - lastCleanupMs >= windowMillis) {
+            buckets.entries.removeIf { (_, b) -> nowMs - b.windowStartMs >= windowMillis }
+            if (buckets.size >= maxBuckets) {
+                buckets.clear()
+            }
+            lastCleanupMs = nowMs
+        }
         val key = clientIp.ifBlank { "unknown" }
         val bucket = buckets[key]
         if (bucket == null || nowMs - bucket.windowStartMs >= windowMillis) {
@@ -114,6 +144,8 @@ class IpRateLimiter(
         bucket.count += 1
         return true
     }
+
+    internal fun trackedBucketCount(): Int = buckets.size
 }
 
 /**
@@ -181,6 +213,8 @@ class KtorRemoteServer(
         return try {
             val server = embeddedServer(CIO, host = "0.0.0.0", port = port) {
                 intercept(ApplicationCallPipeline.Plugins) {
+                    call.response.header("X-Content-Type-Options", "nosniff")
+                    call.response.header("Referrer-Policy", "no-referrer")
                     val origin = call.request.header(HttpHeaders.Origin)
                     if (!origin.isNullOrBlank()) {
                         if (!isAllowedLanOrigin(origin)) {
@@ -258,7 +292,15 @@ class KtorRemoteServer(
 
                     get("/api/backup") {
                         if (!checkRateLimit(call)) return@get
-                        if (checkAuthorizedRole(call) == null) return@get
+                        val callerRole = checkAuthorizedRole(call) ?: return@get
+                        if (callerRole != UserRole.SUPERADMIN) {
+                            call.respondText(
+                                text = """{"error":"Akses ditolak: unduh backup penuh hanya untuk Super Admin"}""",
+                                contentType = ContentType.Application.Json,
+                                status = HttpStatusCode.Forbidden
+                            )
+                            return@get
+                        }
 
                         val settings = settingsProvider()
                         val backupJson = Json { prettyPrint = true; encodeDefaults = true }
@@ -279,7 +321,14 @@ class KtorRemoteServer(
                         if (!checkRateLimit(call)) return@post
                         if (checkAuthorizedRole(call) == null) return@post
 
-                        val body = call.receiveText()
+                        val body = readBoundedText(call, 4_096) ?: run {
+                            call.respondText(
+                                text = """{"error":"Request too large"}""",
+                                contentType = ContentType.Application.Json,
+                                status = HttpStatusCode.PayloadTooLarge
+                            )
+                            return@post
+                        }
                         val parsedObj = runCatching { Json.parseToJsonElement(body) as? JsonObject }.getOrNull()
                         val epochMs = (parsedObj?.get("epochMs") as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
                         if (epochMs == null || epochMs < 1_704_067_200_000L) {
@@ -309,8 +358,7 @@ class KtorRemoteServer(
                         if (!checkRateLimit(call)) return@post
                         val callerRole = checkAuthorizedRole(call) ?: return@post
 
-                        val body = call.receiveText()
-                        if (body.length > MAX_CONTENT_LENGTH) {
+                        val body = readBoundedText(call, MAX_CONTENT_LENGTH) ?: run {
                             call.respondText(
                                 text = """{"error":"Request too large"}""",
                                 contentType = ContentType.Application.Json,
@@ -403,7 +451,7 @@ class KtorRemoteServer(
                             try {
                                 val inputStream = call.receiveStream()
                                 withContext(Dispatchers.IO) {
-                                    inputStream.use { stream ->
+                                    BoundedInputStream(inputStream, maxAllowedBytes).use { stream ->
                                         streamHandler(category, slot, fileName, stream)
                                     }
                                 }
@@ -488,12 +536,77 @@ class KtorRemoteServer(
         return base to "$base?token=$authToken"
     }
 
+    private data class AuthFailureState(
+        val failedCount: Int = 0,
+        val lockedUntilMs: Long = 0L
+    )
+
+    private val authFailures = ConcurrentHashMap<String, AuthFailureState>()
+
     private suspend fun handleHtmlIndex(call: ApplicationCall) {
         if (!checkRateLimit(call)) return
+        call.response.header(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+        )
         call.respondText(
             text = loadRemoteHtml(),
             contentType = ContentType.Text.Html
         )
+    }
+
+    private suspend fun readBoundedText(call: ApplicationCall, maxBytes: Int): String? {
+        val declaredLength = call.request.header(HttpHeaders.ContentLength)?.toLongOrNull()
+        if (declaredLength != null && declaredLength > maxBytes.toLong()) {
+            return null
+        }
+        return withContext(Dispatchers.IO) {
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(4 * 1024)
+            var total = 0
+            call.receiveStream().use { input ->
+                var read: Int
+                while (input.read(buf).also { read = it } != -1) {
+                    total += read
+                    if (total > maxBytes) return@withContext null
+                    out.write(buf, 0, read)
+                }
+            }
+            out.toString(Charsets.UTF_8.name())
+        }
+    }
+
+    private class BoundedInputStream(
+        private val delegate: java.io.InputStream,
+        private val maxBytes: Long
+    ) : java.io.InputStream() {
+        private var readSoFar: Long = 0L
+
+        override fun read(): Int {
+            val b = delegate.read()
+            if (b != -1) {
+                readSoFar++
+                if (readSoFar > maxBytes) {
+                    throw java.io.IOException("Ukuran upload melebihi batas maksimal ${MediaStorageManager.formatByteSize(maxBytes)}")
+                }
+            }
+            return b
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            val n = delegate.read(b, off, len)
+            if (n > 0) {
+                readSoFar += n
+                if (readSoFar > maxBytes) {
+                    throw java.io.IOException("Ukuran upload melebihi batas maksimal ${MediaStorageManager.formatByteSize(maxBytes)}")
+                }
+            }
+            return n
+        }
+
+        override fun close() {
+            delegate.close()
+        }
     }
 
     private suspend fun checkRateLimit(call: ApplicationCall): Boolean {
@@ -510,10 +623,35 @@ class KtorRemoteServer(
     }
 
     private suspend fun checkAuthorizedRole(call: ApplicationCall): UserRole? {
+        val clientIp = extractClientIp(call).ifBlank { "unknown" }
+        val nowMs = System.currentTimeMillis()
+        val existingLock = authFailures[clientIp]
+        if (existingLock != null && existingLock.lockedUntilMs > nowMs) {
+            val remSec = ((existingLock.lockedUntilMs - nowMs) / 1_000L).coerceAtLeast(1L)
+            call.respondText(
+                text = """{"error":"Terlalu banyak percobaan PIN/Token salah. Coba lagi dalam ${remSec} detik."}""",
+                contentType = ContentType.Application.Json,
+                status = HttpStatusCode.TooManyRequests
+            )
+            return null
+        }
+
         val authHeader = call.request.header(HttpHeaders.Authorization)
         val settings = settingsProvider()
         val role = resolveAuthorizedRole(authHeader, authToken, settings)
         if (role == null) {
+            if (!authHeader.isNullOrBlank()) {
+                if (authFailures.size >= 512) {
+                    authFailures.entries.removeIf { (_, st) -> st.lockedUntilMs in 1..nowMs }
+                    if (authFailures.size >= 512) authFailures.clear()
+                }
+                val nextCount = (existingLock?.failedCount ?: 0) + 1
+                val lockedUntil = if (nextCount >= 5) nowMs + 60_000L else 0L
+                authFailures[clientIp] = AuthFailureState(
+                    failedCount = if (nextCount >= 5) 0 else nextCount,
+                    lockedUntilMs = lockedUntil
+                )
+            }
             call.respondText(
                 text = """{"error":"Unauthorized"}""",
                 contentType = ContentType.Application.Json,
@@ -521,6 +659,7 @@ class KtorRemoteServer(
             )
             return null
         }
+        authFailures.remove(clientIp)
         return role
     }
 
@@ -834,10 +973,22 @@ class KtorRemoteServer(
                 put("khotib", settings.idulFitri.petugas.khotib)
                 put("imam", settings.idulFitri.petugas.imam)
                 put("bilal", settings.idulFitri.petugas.bilal)
+                put("fullscreenDuration", settings.idulFitri.fullscreenDuration)
+                put("standbyDuration", settings.idulFitri.standbyDuration)
                 put("sholatDuration", settings.idulFitri.sholatDuration)
                 put("khutbahDuration", settings.idulFitri.khutbahDuration)
                 put("sholatMessage", settings.idulFitri.sholatMessage)
                 put("khutbahMessage", settings.idulFitri.khutbahMessage)
+                putJsonArray("timeSlots") {
+                    settings.idulFitri.timeSlots.forEach { slot ->
+                        addJsonObject {
+                            put("id", slot.id)
+                            put("startTime", slot.startTime)
+                            put("endTime", slot.endTime)
+                            put("enabled", slot.enabled)
+                        }
+                    }
+                }
             }
 
             putJsonObject("idulAdha") {
@@ -846,6 +997,34 @@ class KtorRemoteServer(
                 put("khotib", settings.idulAdha.petugas.khotib)
                 put("imam", settings.idulAdha.petugas.imam)
                 put("bilal", settings.idulAdha.petugas.bilal)
+                put("fullscreenDuration", settings.idulAdha.fullscreenDuration)
+                put("standbyDuration", settings.idulAdha.standbyDuration)
+                put("sholatDuration", settings.idulAdha.sholatDuration)
+                put("khutbahDuration", settings.idulAdha.khutbahDuration)
+                put("sholatMessage", settings.idulAdha.sholatMessage)
+                put("khutbahMessage", settings.idulAdha.khutbahMessage)
+                putJsonArray("timeSlots") {
+                    settings.idulAdha.timeSlots.forEach { slot ->
+                        addJsonObject {
+                            put("id", slot.id)
+                            put("startTime", slot.startTime)
+                            put("endTime", slot.endTime)
+                            put("enabled", slot.enabled)
+                        }
+                    }
+                }
+                put("infoQurbanFullscreenDuration", settings.infoQurban.fullscreenDuration)
+                put("infoQurbanStandbyDuration", settings.infoQurban.standbyDuration)
+                putJsonArray("infoQurbanTimeSlots") {
+                    settings.infoQurban.timeSlots.forEach { slot ->
+                        addJsonObject {
+                            put("id", slot.id)
+                            put("startTime", slot.startTime)
+                            put("endTime", slot.endTime)
+                            put("enabled", slot.enabled)
+                        }
+                    }
+                }
                 putJsonArray("qurbanGroups") {
                     settings.idulAdha.qurbanGroups.forEach { g ->
                         addJsonObject {
@@ -1062,11 +1241,7 @@ class KtorRemoteServer(
     }
 
     private fun extractClientIp(call: ApplicationCall): String {
-        val forwarded = call.request.header("X-Forwarded-For")
-            ?.split(',')
-            ?.firstOrNull()
-            ?.trim()
-        if (!forwarded.isNullOrBlank()) return forwarded
+        // Never trust client-supplied X-Forwarded-For on a direct LAN server (prevents rate-limit bypass & OOM)
         return call.request.local.remoteHost
     }
 
@@ -1267,7 +1442,7 @@ class KtorRemoteServer(
         }"""
 
         private const val REMOTE_SW_JS = """
-            const CACHE_NAME = 'jws-remote-v4';
+            const CACHE_NAME = 'jws-remote-v5';
             self.addEventListener('install', (e) => {
                 self.skipWaiting();
             });
@@ -1278,7 +1453,7 @@ class KtorRemoteServer(
                 self.clients.claim();
             });
             self.addEventListener('fetch', (e) => {
-                if (e.request.url.includes('/api/') || e.request.method !== 'GET') return;
+                if (e.request.url.includes('/api/') || e.request.url.includes('token=') || e.request.method !== 'GET') return;
                 e.respondWith(
                     fetch(e.request)
                         .then((res) => {

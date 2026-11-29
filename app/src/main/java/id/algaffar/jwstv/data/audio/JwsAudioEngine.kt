@@ -3,9 +3,15 @@ package id.algaffar.jwstv.data.audio
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import id.algaffar.jwstv.data.logging.AppLogger
 import id.algaffar.jwstv.domain.engine.AudioFileDurations
 import id.algaffar.jwstv.domain.engine.DailyPrayerSchedule
 import id.algaffar.jwstv.domain.engine.StateMachineTickResult
@@ -35,16 +41,59 @@ class JwsAudioEngine(
 ) {
     private var exoPlayer: ExoPlayer? = null
     private var activePlaybackKey: String? = null
+    private var activePlaybackLooping: Boolean = false
+    private val playbackRetryCountByKey = ConcurrentHashMap<String, Int>()
     private var lastSirineTriggerMinuteKey: String? = null
     private var lastScheduledAudioMinuteKey: String? = null
     private val audioDurationCache = ConcurrentHashMap<String, Long>()
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private val hhMmFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
     private fun getOrCreatePlayer(): ExoPlayer {
-        return exoPlayer ?: ExoPlayer.Builder(context).build().also {
-            exoPlayer = it
-        }
+        return exoPlayer ?: ExoPlayer.Builder(context)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                /* handleAudioFocus = */ true
+            )
+            .build()
+            .also { player ->
+                player.addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == Player.STATE_ENDED && !activePlaybackLooping) {
+                            activePlaybackKey = null
+                        }
+                    }
+
+                    override fun onPlayerError(error: PlaybackException) {
+                        val failedKey = activePlaybackKey
+                        AppLogger.error(
+                            "AUDIO",
+                            "ExoPlayer error (${error.errorCodeName}) pada key=${failedKey ?: "-"}: ${error.message}"
+                        )
+                        runCatching {
+                            player.stop()
+                            player.clearMediaItems()
+                            player.release()
+                        }
+                        if (exoPlayer === player) {
+                            exoPlayer = null
+                        }
+                        if (failedKey != null) {
+                            val retries = (playbackRetryCountByKey[failedKey] ?: 0) + 1
+                            playbackRetryCountByKey[failedKey] = retries
+                            if (retries <= MAX_PLAYBACK_RETRIES) {
+                                // Clear key so next 1Hz tick retries once/twice cleanly
+                                activePlaybackKey = null
+                            }
+                        }
+                    }
+                })
+                exoPlayer = player
+            }
     }
 
     /**
@@ -108,6 +157,14 @@ class JwsAudioEngine(
 
         // 2. Check Ramadhan Sirine triggers (Maghrib, Sahur, Imsak)
         checkAndTriggerRamadhanSirine(now, settings, schedule)
+
+        // Allow an active Ramadhan Sirine MP3 to finish before starting Adzan on the same ExoPlayer
+        if (activePlaybackKey?.startsWith("sirine:") == true &&
+            runCatching { exoPlayer?.isPlaying == true }.getOrDefault(false)
+        ) {
+            exoPlayer?.volume = baseVolume
+            return
+        }
 
         // 3. Determine target audio playlist based on active AppState
         val state = tickResult.state
@@ -249,7 +306,12 @@ class JwsAudioEngine(
                 lastScheduledAudioMinuteKey = minuteKey
                 val file = resolveSingleAssetFile(item.audioFile)
                 if (file != null) {
-                    startPlaylist("scheduled:${item.id}:$minuteKey", listOf(file), loop = false)
+                    startPlaylist(
+                        key = "scheduled:${item.id}:$minuteKey",
+                        files = listOf(file),
+                        loop = false,
+                        volume = settings.globalVolume.coerceIn(0f, 1.0f)
+                    )
                 }
                 break
             }
@@ -266,9 +328,14 @@ class JwsAudioEngine(
             }
             player.repeatMode = if (loop) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
             player.volume = volume.coerceIn(0f, 1.0f)
+            activePlaybackLooping = loop
+            activePlaybackKey = key
             player.prepare()
             player.play()
-            activePlaybackKey = key
+        }.onFailure { err ->
+            AppLogger.error("AUDIO", "Gagal memulai playlist $key: ${err.message}")
+            activePlaybackKey = null
+            activePlaybackLooping = false
         }
     }
 
@@ -312,14 +379,23 @@ class JwsAudioEngine(
 
     fun stopPlayback() {
         activePlaybackKey = null
+        activePlaybackLooping = false
         runCatching {
             exoPlayer?.stop()
             exoPlayer?.clearMediaItems()
         }
     }
 
+    fun setActiveVolume(volume: Float) {
+        val clamped = volume.coerceIn(0f, 1.0f)
+        runCatching {
+            exoPlayer?.volume = clamped
+        }
+    }
+
     fun release() {
         activePlaybackKey = null
+        activePlaybackLooping = false
         runCatching {
             exoPlayer?.release()
             exoPlayer = null
@@ -329,8 +405,13 @@ class JwsAudioEngine(
     /**
      * Releases the underlying [ExoPlayer] if nothing is actively playing,
      * allowing native decoder/buffer memory to be reclaimed during memory pressure.
+     * Safe to invoke from background watchdog threads (dispatches onto Main Looper).
      */
     fun releaseIfIdle(): Boolean {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { releaseIfIdle() }
+            return false
+        }
         val player = exoPlayer ?: return false
         val isPlaying = runCatching { player.isPlaying }.getOrDefault(false)
         if (activePlaybackKey == null && !isPlaying) {
@@ -371,6 +452,7 @@ class JwsAudioEngine(
     }
 
     companion object {
+        private const val MAX_PLAYBACK_RETRIES = 2
         private val SUPPORTED_AUDIO_EXTENSIONS = setOf("mp3", "wav", "m4a", "ogg", "aac", "flac")
 
         /**

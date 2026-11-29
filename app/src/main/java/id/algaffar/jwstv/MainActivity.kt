@@ -30,7 +30,8 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,12 +58,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,6 +82,7 @@ import kotlin.math.abs
 import id.algaffar.jwstv.data.server.KtorRemoteServer
 import id.algaffar.jwstv.domain.model.AppState
 import id.algaffar.jwstv.domain.model.LayoutPosition
+import id.algaffar.jwstv.domain.model.UserAccount
 import id.algaffar.jwstv.service.JwsDeviceAdminReceiver
 import id.algaffar.jwstv.service.JwsForegroundService
 import id.algaffar.jwstv.ui.MainViewModel
@@ -83,6 +90,7 @@ import id.algaffar.jwstv.ui.components.Responsive1080pCanvas
 import id.algaffar.jwstv.ui.onboarding.FirstRunOnboardingWizard
 import id.algaffar.jwstv.ui.screens.fullscreen.FullScreenRouter
 import id.algaffar.jwstv.ui.screens.standby.LogoQuickMenuCard
+import id.algaffar.jwstv.ui.screens.standby.QuickAccessHostScreen
 import id.algaffar.jwstv.ui.settings.LocalVirtualKeyboardPolicy
 import id.algaffar.jwstv.ui.settings.SettingsActions
 import id.algaffar.jwstv.ui.settings.SettingsModal
@@ -105,9 +113,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private var isLogoMenuOpen by mutableStateOf(false)
+    private var isQuickAccessOpen by mutableStateOf(false)
+    private var quickMenuAuthenticatedUser by mutableStateOf<UserAccount?>(null)
+    private var pendingSettingsPreAuthUser by mutableStateOf<UserAccount?>(null)
     private var isDebugModalOpen by mutableStateOf(false)
     private var isSettingsModalOpen by mutableStateOf(false)
     private var activeFilePickerRequest by mutableStateOf<TvFilePickerRequest?>(null)
+
+    private fun closeQuickAccess() {
+        isQuickAccessOpen = false
+        quickMenuAuthenticatedUser = null
+    }
     private var hasStoragePermission by mutableStateOf(false)
     private var isKioskMaintenanceUnlocked by mutableStateOf(false)
     private var livePhysicalKeyboardDetected by mutableStateOf(false)
@@ -186,8 +202,10 @@ class MainActivity : ComponentActivity() {
         if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) {
             if (event.action == KeyEvent.ACTION_DOWN &&
                 event.repeatCount == 0 &&
+                viewModel.settingsFlow.value.onboardingCompleted &&
                 !isSettingsModalOpen &&
                 !isDebugModalOpen &&
+                !isQuickAccessOpen &&
                 !isLogoMenuOpen &&
                 activeFilePickerRequest == null
             ) {
@@ -274,8 +292,12 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     ) { uri ->
         if (uri != null) {
-            contentResolver.openOutputStream(uri)?.let { out ->
+            runCatching {
+                val out = contentResolver.openOutputStream(uri)
+                    ?: error("Tidak dapat membuka lokasi penyimpanan Excel.")
                 viewModel.exportTakjilExcelTemplate(out)
+            }.onFailure { err ->
+                viewModel.postStatusMessage("❌ Gagal mengekspor template Excel: ${err.message}")
             }
         }
     }
@@ -284,8 +306,12 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            contentResolver.openInputStream(uri)?.let { input ->
+            runCatching {
+                val input = contentResolver.openInputStream(uri)
+                    ?: error("Tidak dapat membaca file Excel.")
                 viewModel.parseTakjilExcelPreview(input)
+            }.onFailure { err ->
+                viewModel.postStatusMessage("❌ Gagal membaca file Excel: ${err.message}")
             }
         }
     }
@@ -294,8 +320,12 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
         if (uri != null) {
-            contentResolver.openOutputStream(uri)?.let { out ->
+            runCatching {
+                val out = contentResolver.openOutputStream(uri)
+                    ?: error("Tidak dapat membuka lokasi penyimpanan Backup ZIP.")
                 viewModel.exportFullBackupZip(out)
+            }.onFailure { err ->
+                viewModel.postStatusMessage("❌ Gagal mengekspor Backup (.zip): ${err.message}")
             }
         }
     }
@@ -304,8 +334,12 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            contentResolver.openInputStream(uri)?.let { input ->
+            runCatching {
+                val input = contentResolver.openInputStream(uri)
+                    ?: error("Tidak dapat membaca file Backup ZIP.")
                 viewModel.importFullBackupZip(input)
+            }.onFailure { err ->
+                viewModel.postStatusMessage("❌ Gagal membuka Backup (.zip): ${err.message}")
             }
         }
     }
@@ -318,8 +352,12 @@ class MainActivity : ComponentActivity() {
         val cb = pendingImageCallback
         if (uri != null && cb != null) {
             val fileName = resolveFileName(uri) ?: "image_${System.currentTimeMillis()}.png"
-            contentResolver.openInputStream(uri)?.let { input ->
+            runCatching {
+                val input = contentResolver.openInputStream(uri)
+                    ?: error("Tidak dapat membaca file gambar.")
                 viewModel.importImageAsset(pendingImageSubFolder, fileName, input, cb)
+            }.onFailure { err ->
+                viewModel.postStatusMessage("❌ Gagal mengimpor gambar: ${err.message}")
             }
         }
         pendingImageCallback = null
@@ -331,8 +369,12 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            contentResolver.openInputStream(uri)?.let { input ->
+            runCatching {
+                val input = contentResolver.openInputStream(uri)
+                    ?: error("Tidak dapat membaca file audio.")
                 viewModel.importPrayerAudioSlot(pendingAudioCategory, pendingAudioSlot, input)
+            }.onFailure { err ->
+                viewModel.postStatusMessage("❌ Gagal mengimpor audio: ${err.message}")
             }
         }
     }
@@ -342,8 +384,12 @@ class MainActivity : ComponentActivity() {
     ) { uri ->
         if (uri != null) {
             val fileName = resolveFileName(uri) ?: "custom_${System.currentTimeMillis()}.mp3"
-            contentResolver.openInputStream(uri)?.let { input ->
+            runCatching {
+                val input = contentResolver.openInputStream(uri)
+                    ?: error("Tidak dapat membaca file audio kustom.")
                 viewModel.importCustomAudioFile(fileName, input)
+            }.onFailure { err ->
+                viewModel.postStatusMessage("❌ Gagal mengimpor audio kustom: ${err.message}")
             }
         }
     }
@@ -355,8 +401,12 @@ class MainActivity : ComponentActivity() {
         val cb = pendingVideoCallback
         if (uri != null && cb != null) {
             val fileName = resolveFileName(uri) ?: "video_${System.currentTimeMillis()}.mp4"
-            contentResolver.openInputStream(uri)?.let { input ->
+            runCatching {
+                val input = contentResolver.openInputStream(uri)
+                    ?: error("Tidak dapat membaca file video.")
                 viewModel.importVideoAsset(fileName, input, cb)
+            }.onFailure { err ->
+                viewModel.postStatusMessage("❌ Gagal mengimpor video: ${err.message}")
             }
         }
         pendingVideoCallback = null
@@ -410,9 +460,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var isTempUnlockedForInstaller: Boolean = false
+
     override fun onResume() {
         super.onResume()
         applyImmersiveKioskMode()
+        if (isTempUnlockedForInstaller) {
+            isTempUnlockedForInstaller = false
+        }
         if (!isKioskMaintenanceUnlocked) {
             JwsDeviceAdminReceiver.startKioskLockTaskIfDeviceOwner(this)
         }
@@ -454,13 +509,17 @@ class MainActivity : ComponentActivity() {
             IntentFilter(SwitchController.ACTION_USB_PERMISSION),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
-        // Always keep TV screen awake for 24/7 digital signage
+        // Always keep TV screen awake and wake over lockscreen after power restore (24/7 signage)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
         applyImmersiveKioskMode()
         hasStoragePermission = checkStorageReadPermission()
         JwsForegroundService.startServiceSafely(this)
         viewModel.setOnBeforeLaunchExternalInstaller {
-            isKioskMaintenanceUnlocked = true
+            isTempUnlockedForInstaller = true
             JwsDeviceAdminReceiver.stopKioskLockTask(this)
         }
 
@@ -497,6 +556,8 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(openSettingsReq) {
                     if (openSettingsReq > 0) {
                         isLogoMenuOpen = false
+                        closeQuickAccess()
+                        pendingSettingsPreAuthUser = null
                         isSettingsModalOpen = true
                     }
                 }
@@ -517,11 +578,13 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = true) {
                     when {
                         activeFilePickerRequest != null -> activeFilePickerRequest = null
+                        isQuickAccessOpen -> closeQuickAccess()
                         isLogoMenuOpen -> isLogoMenuOpen = false
                         isDebugModalOpen -> isDebugModalOpen = false
                         isSettingsModalOpen && viewModel.takjilPreviewFlow.value != null -> viewModel.dismissTakjilImport()
                         isSettingsModalOpen -> {
                             viewModel.stopAudioPreview()
+                            pendingSettingsPreAuthUser = null
                             isSettingsModalOpen = false
                         }
                         viewModel.isManualOverrideNow() -> viewModel.clearSimulation()
@@ -673,7 +736,7 @@ class MainActivity : ComponentActivity() {
             }
 
             // Floating Quick Action Menu (triggered by clicking the Mosque Logo OR pressing D-Pad UP)
-            if (isLogoMenuOpen && !isDebugModalOpen && activeFilePickerRequest == null) {
+            if (isLogoMenuOpen && !isQuickAccessOpen && !isDebugModalOpen && activeFilePickerRequest == null) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -688,6 +751,10 @@ class MainActivity : ComponentActivity() {
                     onCycleTheme = { viewModel.cycleTheme() },
                     onCycleLayout = { viewModel.cycleLayout() },
                     onCycleClockStyle = { viewModel.cycleClockStyle() },
+                    onOpenQuickAccess = {
+                        quickMenuAuthenticatedUser = null
+                        isQuickAccessOpen = true
+                    },
                     onOpenDebugModal = { isDebugModalOpen = true },
                     onOpenSettingsModal = { isSettingsModalOpen = true },
                     onDismiss = { isLogoMenuOpen = false },
@@ -700,6 +767,37 @@ class MainActivity : ComponentActivity() {
                         )
                 )
             }
+
+            // Full-Screen 1-Screen Quick Access Shortcut Hub (opened from Akses Cepat, gated by PinLoginGuardScreen)
+            if (isQuickAccessOpen && !isDebugModalOpen && activeFilePickerRequest == null) {
+                val quickStatusBanner by viewModel.statusBanner.collectAsState()
+                val quickRelayStates by viewModel.relayPinStatesFlow.collectAsState()
+
+                QuickAccessHostScreen(
+                    snapshot = snapshot,
+                    authenticatedUser = quickMenuAuthenticatedUser,
+                    statusBanner = quickStatusBanner,
+                    relayPinStates = quickRelayStates,
+                    onAuthenticated = { user -> quickMenuAuthenticatedUser = user },
+                    onLogout = { quickMenuAuthenticatedUser = null },
+                    onUpgradeUserPinHash = { id, pin -> viewModel.upgradeUserPinHash(id, pin) },
+                    onResetSuperadminPin = { newPin -> viewModel.resetSuperadminPin(newPin) },
+                    onStopAllToStandby = { viewModel.stopAllAndReturnToStandby() },
+                    onToggleQuickState = { state, dur -> viewModel.toggleQuickAppState(state, dur) },
+                    onToggleDirectLive = { src -> viewModel.toggleDirectLivePreset(src) },
+                    onToggleCustomAudio = { viewModel.toggleCustomAudioLive() },
+                    onToggleMuteAudio = { viewModel.toggleMuteAudio() },
+                    onToggleManualRelay = { pin, turnOn -> viewModel.toggleManualRelay(pin, turnOn) },
+                    onOpenDebugModal = { isDebugModalOpen = true },
+                    onOpenSettingsWithUser = { user ->
+                        pendingSettingsPreAuthUser = user
+                        closeQuickAccess()
+                        isSettingsModalOpen = true
+                    },
+                    onPostStatusMessage = { msg, kind -> viewModel.postStatusMessage(msg, kind) },
+                    onDismiss = { closeQuickAccess() }
+                )
+            }
         }
     }
 
@@ -708,7 +806,7 @@ class MainActivity : ComponentActivity() {
         settings: id.algaffar.jwstv.domain.model.AppStateSettings,
         remoteUiInfo: id.algaffar.jwstv.ui.RemoteUiInfo
     ) {
-        val statusBanner by viewModel.statusBannerMessage.collectAsState()
+        val statusBanner by viewModel.statusBanner.collectAsState()
         val takjilPreview by viewModel.takjilPreviewFlow.collectAsState()
         val relayPinStates by viewModel.relayPinStatesFlow.collectAsState()
         val onlineFinanceTestResult by viewModel.onlineFinanceTestResult.collectAsState()
@@ -731,7 +829,7 @@ class MainActivity : ComponentActivity() {
             isKioskMaintenanceUnlocked
         ) {
             SettingsActions(
-                onUpdateSettings = { viewModel.updateSettings(it) },
+                onUpdateSettings = { viewModel.updateSettingsFromUi(it) },
                 onExportTakjilTemplate = {
                     val slug = KtorRemoteServer.sanitizeFileSlug(viewModel.settingsFlow.value.brand.name)
                     val fileName = "Template_Takjil_Ramadhan_$slug.xlsx"
@@ -1004,19 +1102,22 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 onTriggerAppRestartNow = { viewModel.triggerAppRestartNow() },
-                onTriggerDeviceRebootNow = { viewModel.triggerDeviceRebootNow() }
+                onTriggerDeviceRebootNow = { viewModel.triggerDeviceRebootNow() },
+                onPostStatusMessage = { msg -> viewModel.postStatusMessage(msg) }
             )
         }
 
         SettingsModal(
             settings = settings,
-            statusBannerMessage = statusBanner,
+            statusBanner = statusBanner,
             takjilImportPreview = takjilPreview,
             onConfirmTakjilImport = { viewModel.confirmTakjilImport() },
             onDismissTakjilImport = { viewModel.dismissTakjilImport() },
             actions = actions,
+            initialAuthenticatedUser = pendingSettingsPreAuthUser,
             onClose = {
                 viewModel.stopAudioPreview()
+                pendingSettingsPreAuthUser = null
                 isSettingsModalOpen = false
             }
         )
@@ -1053,7 +1154,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
 @Composable
 private fun QuickDebugModalOverlay(
     activeState: AppState,
@@ -1071,12 +1172,17 @@ private fun QuickDebugModalOverlay(
     onDismiss: () -> Unit
 ) {
     val palette = LocalJwsTheme.current
+    val initialFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        runCatching { initialFocusRequester.requestFocus() }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.78f))
-            .clickable { onDismiss() },
+            .pointerInput(Unit) { detectTapGestures { onDismiss() } },
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -1086,7 +1192,9 @@ private fun QuickDebugModalOverlay(
                 .clip(RoundedCornerShape(24.dp))
                 .background(palette.bgPrimary)
                 .border(2.dp, palette.accent, RoundedCornerShape(24.dp))
-                .clickable(enabled = false) {}
+                .pointerInput(Unit) { detectTapGestures { } }
+                .focusProperties { exit = { FocusRequester.Cancel } }
+                .focusGroup()
                 .verticalScroll(rememberScrollState())
                 .padding(32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -1119,7 +1227,12 @@ private fun QuickDebugModalOverlay(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                HybridActionChip(label = "Uji Beep 1500Hz", isActive = false, onClick = onTestBeep)
+                HybridActionChip(
+                    label = "Uji Beep 1500Hz",
+                    isActive = false,
+                    focusRequester = initialFocusRequester,
+                    onClick = onTestBeep
+                )
                 HybridActionChip(label = "Uji Sirine", isActive = false, onClick = onTestSirine)
                 HybridActionChip(label = "Ganti Tema", isActive = false, onClick = onCycleTheme)
                 HybridActionChip(label = "Ganti Layout", isActive = false, onClick = onCycleLayout)
@@ -1159,12 +1272,14 @@ private fun QuickDebugModalOverlay(
 private fun HybridActionChip(
     label: String,
     isActive: Boolean,
+    focusRequester: FocusRequester? = null,
     onClick: () -> Unit
 ) {
     val palette = LocalJwsTheme.current
     var isFocused by remember { mutableStateOf(false) }
     val bgColor = when {
-        isActive -> palette.accent
+        isActive && isFocused -> palette.accent
+        isActive -> palette.accent.copy(alpha = 0.88f)
         isFocused -> palette.accent.copy(alpha = 0.35f)
         else -> palette.bgSecondary
     }
@@ -1174,9 +1289,9 @@ private fun HybridActionChip(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
             .background(bgColor)
-            .border(if (isFocused) 2.dp else 1.dp, borderColor, RoundedCornerShape(10.dp))
+            .border(if (isFocused) 3.dp else 1.dp, borderColor, RoundedCornerShape(10.dp))
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { isFocused = it.isFocused }
-            .focusable()
             .clickable { onClick() }
             .padding(horizontal = 14.dp, vertical = 9.dp)
     ) {

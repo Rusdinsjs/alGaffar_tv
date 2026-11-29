@@ -44,14 +44,20 @@ class SettingsRepository(
         val primary = tryReadSettingsFile(storageFile)
         if (primary != null) return primary
 
-        // Preserve corrupted primary file for diagnostics before falling back to `.bak`
+        // Preserve corrupted primary file for diagnostics (capped at 3 latest files) before falling back to `.bak`
         if (storageFile.exists() && storageFile.length() > 0L) {
             runCatching {
+                val parent = storageFile.parentFile
                 val quarantine = File(
-                    storageFile.parentFile,
+                    parent,
                     "${storageFile.name}.corrupt.${System.currentTimeMillis()}.json"
                 )
                 storageFile.copyTo(quarantine, overwrite = true)
+                val prefix = "${storageFile.name}.corrupt."
+                parent?.listFiles { f -> f.isFile && f.name.startsWith(prefix) && f.name.endsWith(".json") }
+                    ?.sortedByDescending { it.lastModified() }
+                    ?.drop(3)
+                    ?.forEach { old -> runCatching { old.delete() } }
             }
             AppLogger.error("STORAGE", "jws_settings.json rusak saat boot — mencoba pemulihan otomatis dari .bak")
         }
@@ -188,22 +194,106 @@ class SettingsRepository(
                 )
             )
         }
+        if (current.schemaVersion < 7) {
+            val libraryById = LinkedHashMap<String, id.algaffar.jwstv.domain.model.SlideItem>()
+            for (sys in id.algaffar.jwstv.domain.model.SlideItem.defaultSystemSlides()) {
+                libraryById[sys.id] = sys
+            }
+            for (item in current.slides) {
+                if (item.id.isNotBlank() && item.type != "qr_jumat") {
+                    libraryById[item.id] = item.copy(source = item.resolvedSource())
+                }
+            }
+            for (grp in current.slideGroups) {
+                for (item in grp.slides) {
+                    if (item.id.isNotBlank() && item.type != "qr_jumat" && !libraryById.containsKey(item.id)) {
+                        libraryById[item.id] = item.copy(source = item.resolvedSource())
+                    }
+                }
+            }
+
+            val migratedGroups = current.slideGroups.map { grp ->
+                val ids = grp.resolvedSlideIds()
+                    .filter { libraryById.containsKey(it) }
+                    .ifEmpty { id.algaffar.jwstv.domain.model.SlideItem.defaultSystemSlides().map { it.id } }
+
+                val states = if (grp.targetStates.isNotEmpty()) {
+                    grp.targetStates.mapNotNull {
+                        id.algaffar.jwstv.domain.model.SlideshowTargetState.fromKey(it)?.key
+                    }.distinct()
+                } else {
+                    buildList {
+                        if (grp.showInMain) add(id.algaffar.jwstv.domain.model.SlideshowTargetState.STANDBY.key)
+                        if (grp.showInSlideshow) add(id.algaffar.jwstv.domain.model.SlideshowTargetState.STANDBY_SLIDESHOW.key)
+                        if (grp.showInJumat) add(id.algaffar.jwstv.domain.model.SlideshowTargetState.WAKTU_JUMAT.key)
+                        if (grp.showInRamadhan) add(id.algaffar.jwstv.domain.model.SlideshowTargetState.TARAWIH.key)
+                        if (grp.showInIdulFitri) {
+                            add(id.algaffar.jwstv.domain.model.SlideshowTargetState.IDUL_FITRI.key)
+                            add(id.algaffar.jwstv.domain.model.SlideshowTargetState.IDUL_FITRI_STANDBY.key)
+                        }
+                        if (grp.showInIdulAdha) {
+                            add(id.algaffar.jwstv.domain.model.SlideshowTargetState.IDUL_ADHA.key)
+                            add(id.algaffar.jwstv.domain.model.SlideshowTargetState.IDUL_ADHA_STANDBY.key)
+                        }
+                    }
+                }
+
+                val area = if (grp.displayArea.isNotBlank()) {
+                    grp.displayArea
+                } else {
+                    id.algaffar.jwstv.domain.model.SlideshowDisplayArea.BOTH.key
+                }
+
+                val qrArea = if (!grp.showQrCard) {
+                    id.algaffar.jwstv.domain.model.OverlayRenderArea.HIDDEN.key
+                } else {
+                    grp.qrRenderArea
+                }
+
+                grp.copy(
+                    slideIds = ids,
+                    slides = ids.mapNotNull { libraryById[it] },
+                    displayArea = area,
+                    targetStates = states,
+                    qrRenderArea = qrArea
+                )
+            }
+
+            current = current.copy(
+                schemaVersion = 7,
+                slides = libraryById.values.toList(),
+                slideGroups = migratedGroups.ifEmpty { id.algaffar.jwstv.domain.model.SlideshowGroup.defaultGroups() }
+            )
+        }
+        if (current.schemaVersion < 8) {
+            val migratedGroups = current.slideGroups.map { grp ->
+                grp.copy(
+                    displayArea = grp.derivedDisplayArea().key,
+                    standbyExtras = grp.standbyExtras ?: grp.resolvedStandbyExtras(),
+                    fullscreenExtras = grp.fullscreenExtras ?: grp.resolvedFullscreenExtras()
+                )
+            }
+            current = current.copy(
+                schemaVersion = 8,
+                slideGroups = migratedGroups
+            )
+        }
         return current
     }
 
     suspend fun updateSettings(transform: (AppStateSettings) -> AppStateSettings): AppStateSettings {
         return mutex.withLock {
             val updated = transform(_settingsFlow.value)
-            _settingsFlow.value = updated
             persistToDisk(updated)
+            _settingsFlow.value = updated
             updated
         }
     }
 
     suspend fun replaceSettings(newSettings: AppStateSettings) {
         mutex.withLock {
-            _settingsFlow.value = newSettings
             persistToDisk(newSettings)
+            _settingsFlow.value = newSettings
         }
     }
 

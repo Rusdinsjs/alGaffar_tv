@@ -16,6 +16,8 @@ import id.algaffar.jwstv.domain.engine.StateMachineTickResult
 import id.algaffar.jwstv.domain.model.AppState
 import id.algaffar.jwstv.domain.model.AppStateSettings
 import id.algaffar.jwstv.runtime.JwsRuntimeEngine
+import id.algaffar.jwstv.runtime.StatusBannerEvent
+import id.algaffar.jwstv.runtime.StatusBannerKind
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
@@ -64,7 +66,7 @@ class MainViewModel(
     val activeAppStateFlow: StateFlow<AppState> = engine.activeAppStateFlow
     val remoteUiInfoFlow: StateFlow<RemoteUiInfo> = engine.remoteUiInfoFlow
     val storageHealthFlow: StateFlow<StorageHealthSnapshot> = engine.storageHealthFlow
-    val statusBannerMessage: StateFlow<String> = engine.statusBannerMessage
+    val statusBanner: StateFlow<StatusBannerEvent> = engine.statusBannerEvent
     val takjilPreviewFlow: StateFlow<List<TakjilImportPreviewRow>?> = engine.takjilPreviewFlow
     val relayPinStatesFlow: StateFlow<Map<Int, Boolean>> = engine.relayPinStatesFlow
     val openSettingsRequestCount: StateFlow<Int> = engine.openSettingsRequestCount
@@ -79,12 +81,18 @@ class MainViewModel(
     }
 
     fun isManualOverrideNow(): Boolean = engine.snapshotFlow.value.tickResult.isManualOverride
-    fun postStatusMessage(msg: String) = engine.postStatusMessage(msg)
+    fun postStatusMessage(msg: String, kind: StatusBannerKind? = null) = engine.postStatusMessage(msg, kind)
     fun refreshStorageHealth() = engine.refreshStorageHealth()
     fun refreshAudioDurationsAsync() = engine.refreshAudioDurationsAsync()
 
     fun simulateState(state: AppState?, durationSeconds: Long? = 120L) = engine.simulateState(state, durationSeconds)
     fun clearSimulation() = engine.clearSimulation()
+    fun stopAllAndReturnToStandby() = engine.stopAllAndReturnToStandby()
+    fun toggleQuickAppState(state: AppState, durationSeconds: Long = 300L) =
+        engine.toggleQuickAppState(state, durationSeconds)
+    fun toggleDirectLivePreset(source: String) = engine.toggleDirectLivePreset(source)
+    fun toggleCustomAudioLive() = engine.toggleCustomAudioLive()
+    fun toggleMuteAudio() = engine.toggleMuteAudio()
     fun testPlayBeep1500Hz() = engine.testPlayBeep1500Hz()
     fun testPlayRamadhanSirine() = engine.testPlayRamadhanSirine()
     fun toggleManualRelay(pin: Int, turnOn: Boolean) = engine.toggleManualRelay(pin, turnOn)
@@ -137,7 +145,9 @@ class MainViewModel(
         engine.importVideoAsset(fileName, inputStream, onSaved)
     fun syncMediaFromExternalFolder(sourceDir: File) = engine.syncMediaFromExternalFolder(sourceDir)
     fun cleanOrphanMedia() = engine.cleanOrphanMedia()
-    fun updateSettings(transform: (AppStateSettings) -> AppStateSettings) = engine.updateSettings(transform)
+    fun updateSettings(transform: (AppStateSettings) -> AppStateSettings) = engine.updateSettings(transform = transform)
+    fun updateSettingsFromUi(transform: (AppStateSettings) -> AppStateSettings) =
+        engine.updateSettings(notifyOnSuccess = true, transform = transform)
 
     fun exportTakjilExcelTemplate(outputStream: OutputStream) = engine.exportTakjilExcelTemplate(outputStream)
     fun parseTakjilExcelPreview(inputStream: InputStream) = engine.parseTakjilExcelPreview(inputStream)

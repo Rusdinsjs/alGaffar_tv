@@ -10,7 +10,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,14 +26,19 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import id.algaffar.jwstv.R
 import id.algaffar.jwstv.domain.engine.JwsStateMachine
 import id.algaffar.jwstv.domain.model.AppState
 import id.algaffar.jwstv.domain.model.JumatKeuanganRecord
@@ -88,8 +92,7 @@ fun FullScreenRouter(
             when (state) {
                 AppState.STANDBY,
                 AppState.IDUL_FITRI_STANDBY,
-                AppState.IDUL_ADHA_STANDBY,
-                AppState.INFO_QURBAN_STANDBY -> {
+                AppState.IDUL_ADHA_STANDBY -> {
                     StandbyScreen(
                         snapshot = snapshot,
                         assetsRootDir = assetsRootDir,
@@ -152,6 +155,7 @@ fun FullScreenRouter(
                         accentColor = Color(0xFF10B981),
                         showTopRightClock = true,
                         backgroundImagePath = snapshot.settings.media.sholat5WaktuImage,
+                        defaultBackgroundRes = R.drawable.bg_default_sholat,
                         assetsRootDir = assetsRootDir,
                         isLogoMenuOpen = isLogoMenuOpen,
                         onLogoClick = onToggleLogoMenu,
@@ -186,6 +190,7 @@ fun FullScreenRouter(
                         stageIcon = Icons.AutoMirrored.Filled.MenuBook,
                         accentColor = Color(0xFFF59E0B),
                         backgroundImagePath = snapshot.settings.media.khutbahJumatImage,
+                        defaultBackgroundRes = R.drawable.bg_default_khutbah,
                         assetsRootDir = assetsRootDir,
                         isLogoMenuOpen = isLogoMenuOpen,
                         onLogoClick = onToggleLogoMenu
@@ -209,6 +214,7 @@ fun FullScreenRouter(
                         stageIcon = Icons.Default.Person,
                         accentColor = Color(0xFF10B981),
                         backgroundImagePath = snapshot.settings.media.sholatJumatImage,
+                        defaultBackgroundRes = R.drawable.bg_default_sholat,
                         assetsRootDir = assetsRootDir,
                         isLogoMenuOpen = isLogoMenuOpen,
                         onLogoClick = onToggleLogoMenu
@@ -244,6 +250,7 @@ fun FullScreenRouter(
                         stageIcon = Icons.AutoMirrored.Filled.MenuBook,
                         accentColor = Color(0xFFF59E0B),
                         backgroundImagePath = snapshot.settings.media.ceramahTarawihImage,
+                        defaultBackgroundRes = R.drawable.bg_default_khutbah,
                         assetsRootDir = assetsRootDir,
                         isLogoMenuOpen = isLogoMenuOpen,
                         onLogoClick = onToggleLogoMenu,
@@ -281,9 +288,8 @@ fun FullScreenRouter(
                         officers = tarawihOfficers,
                         stageIcon = Icons.Default.NightsStay,
                         accentColor = Color(0xFF818CF8),
-                        backgroundImagePath = snapshot.settings.media.sholatTarawihWitirImage.ifBlank {
-                            snapshot.settings.media.ceramahTarawihImage
-                        },
+                        backgroundImagePath = snapshot.settings.media.sholatTarawihWitirImage,
+                        defaultBackgroundRes = R.drawable.bg_default_sholat,
                         assetsRootDir = assetsRootDir,
                         isLogoMenuOpen = isLogoMenuOpen,
                         onLogoClick = onToggleLogoMenu,
@@ -320,6 +326,7 @@ fun FullScreenRouter(
                         stageIcon = Icons.Default.AutoAwesome,
                         accentColor = Color(0xFF10B981),
                         backgroundImagePath = snapshot.settings.media.sholatIdulFitriImage,
+                        defaultBackgroundRes = R.drawable.bg_default_sholat,
                         assetsRootDir = assetsRootDir,
                         isLogoMenuOpen = isLogoMenuOpen,
                         onLogoClick = onToggleLogoMenu
@@ -343,6 +350,7 @@ fun FullScreenRouter(
                         stageIcon = Icons.AutoMirrored.Filled.MenuBook,
                         accentColor = Color(0xFFF59E0B),
                         backgroundImagePath = snapshot.settings.media.khutbahIdulFitriImage,
+                        defaultBackgroundRes = R.drawable.bg_default_khutbah,
                         assetsRootDir = assetsRootDir,
                         isLogoMenuOpen = isLogoMenuOpen,
                         onLogoClick = onToggleLogoMenu
@@ -377,6 +385,7 @@ fun FullScreenRouter(
                         stageIcon = Icons.Default.AutoAwesome,
                         accentColor = Color(0xFF10B981),
                         backgroundImagePath = snapshot.settings.media.sholatIdulAdhaImage,
+                        defaultBackgroundRes = R.drawable.bg_default_sholat,
                         assetsRootDir = assetsRootDir,
                         isLogoMenuOpen = isLogoMenuOpen,
                         onLogoClick = onToggleLogoMenu
@@ -400,6 +409,7 @@ fun FullScreenRouter(
                         stageIcon = Icons.AutoMirrored.Filled.MenuBook,
                         accentColor = Color(0xFFF59E0B),
                         backgroundImagePath = snapshot.settings.media.khutbahIdulAdhaImage,
+                        defaultBackgroundRes = R.drawable.bg_default_khutbah,
                         assetsRootDir = assetsRootDir,
                         isLogoMenuOpen = isLogoMenuOpen,
                         onLogoClick = onToggleLogoMenu
@@ -491,11 +501,20 @@ fun FullScreenRouter(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
                 )
+                var isSimButtonFocused by remember { mutableStateOf(false) }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(palette.accent.copy(alpha = 0.25f))
-                        .focusable()
+                        .background(
+                            if (isSimButtonFocused) palette.accent.copy(alpha = 0.65f)
+                            else palette.accent.copy(alpha = 0.25f)
+                        )
+                        .border(
+                            width = if (isSimButtonFocused) 2.dp else 1.dp,
+                            color = if (isSimButtonFocused) Color.White else Color.Transparent,
+                            shape = RoundedCornerShape(50)
+                        )
+                        .onFocusChanged { isSimButtonFocused = it.isFocused }
                         .clickable { onOpenDebugModal() }
                         .padding(horizontal = 10.dp, vertical = 3.dp)
                 ) {
@@ -507,11 +526,17 @@ fun FullScreenRouter(
                     )
                 }
                 if (snapshot.tickResult.isManualOverride) {
+                    var isExitButtonFocused by remember { mutableStateOf(false) }
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .background(Color(0xFFDC2626))
-                            .focusable()
+                            .border(
+                                width = if (isExitButtonFocused) 2.dp else 1.dp,
+                                color = if (isExitButtonFocused) Color.White else Color.Transparent,
+                                shape = RoundedCornerShape(50)
+                            )
+                            .onFocusChanged { isExitButtonFocused = it.isFocused }
                             .clickable { onExitManualSimulation() }
                             .padding(horizontal = 10.dp, vertical = 3.dp)
                     ) {

@@ -537,8 +537,8 @@ class SwitchController(
             }
 
             try {
-                if (hidInterface != null) {
-                    connection.claimInterface(hidInterface, true)
+                if (hidInterface != null && !connection.claimInterface(hidInterface, true)) {
+                    throw IllegalStateException("Gagal mengklaim antarmuka USB HID pada ${device.deviceName}")
                 }
                 val intfId = hidInterface?.id ?: 0
                 val dctPayload = formatUsbHidRelayPayload(pin, turnOn)
@@ -617,9 +617,17 @@ class SwitchController(
                 val connection = usbManager.openDevice(driver.device)
                     ?: throw SecurityException("Gagal membuka koneksi USB OTG untuk $deviceName")
                 val newPort = driver.ports.firstOrNull()
-                    ?: throw IllegalStateException("Port serial tidak ditemukan pada perangkat USB")
+                if (newPort == null) {
+                    runCatching { connection.close() }
+                    throw IllegalStateException("Port serial tidak ditemukan pada perangkat USB")
+                }
 
-                newPort.open(connection)
+                try {
+                    newPort.open(connection)
+                } catch (t: Throwable) {
+                    runCatching { connection.close() }
+                    throw t
+                }
                 try {
                     newPort.setParameters(
                         targetBaud,
@@ -632,6 +640,7 @@ class SwitchController(
                     runCatching { newPort.rts = false }
                 } catch (t: Throwable) {
                     runCatching { newPort.close() }
+                    runCatching { connection.close() }
                     throw t
                 }
 
@@ -829,9 +838,10 @@ class SwitchController(
             return if (!onlineMode) {
                 "WIFI:OFFLINE\n"
             } else {
-                val cleanSsid = ssid.trim().replace(":", "")
+                val cleanSsid = ssid.trim().replace(":", "").replace("\r", "").replace("\n", "")
+                val cleanPassword = password.replace(":", "").replace("\r", "").replace("\n", "")
                 val cleanOctet = staticOctet.coerceIn(0, 254)
-                "WIFI:ONLINE:$cleanSsid:$password:$cleanOctet\n"
+                "WIFI:ONLINE:$cleanSsid:$cleanPassword:$cleanOctet\n"
             }
         }
 
@@ -849,6 +859,7 @@ class SwitchController(
             }
             return try {
                 val addr = InetAddress.getByName(trimmed)
+                if (addr.isAnyLocalAddress) return false // Reject 0.0.0.0 and ::
                 when (addr) {
                     is Inet4Address -> addr.isSiteLocalAddress || addr.isLoopbackAddress || addr.isLinkLocalAddress
                     is Inet6Address -> addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress ||

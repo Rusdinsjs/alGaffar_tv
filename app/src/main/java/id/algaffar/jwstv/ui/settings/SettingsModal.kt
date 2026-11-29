@@ -51,6 +51,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -73,6 +74,7 @@ import id.algaffar.jwstv.data.auth.UserRole
 import id.algaffar.jwstv.data.excel.TakjilImportPreviewRow
 import id.algaffar.jwstv.domain.model.AppStateSettings
 import id.algaffar.jwstv.domain.model.UserAccount
+import id.algaffar.jwstv.runtime.StatusBannerEvent
 import id.algaffar.jwstv.ui.theme.LocalJwsTheme
 import kotlinx.coroutines.delay
 import java.time.LocalTime
@@ -89,14 +91,17 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun SettingsModal(
     settings: AppStateSettings,
-    statusBannerMessage: String,
+    statusBanner: StatusBannerEvent,
     takjilImportPreview: List<TakjilImportPreviewRow>?,
     onConfirmTakjilImport: () -> Unit,
     onDismissTakjilImport: () -> Unit,
     actions: SettingsActions,
+    initialAuthenticatedUser: UserAccount? = null,
     onClose: () -> Unit
 ) {
-    var authenticatedUser by remember { mutableStateOf<UserAccount?>(null) }
+    var authenticatedUser by remember(initialAuthenticatedUser) {
+        mutableStateOf<UserAccount?>(initialAuthenticatedUser)
+    }
 
     val currentUser = authenticatedUser
     if (currentUser == null) {
@@ -175,12 +180,12 @@ fun SettingsModal(
         }
     }
 
-    // Floating top-center warning notification auto-hide (5s)
+    // Floating top-center notification auto-hide (re-triggered on every seq)
     var showFloatingBanner by remember { mutableStateOf(false) }
-    LaunchedEffect(statusBannerMessage) {
-        if (statusBannerMessage.isNotBlank()) {
+    LaunchedEffect(statusBanner.seq, statusBanner.message) {
+        if (statusBanner.message.isNotBlank()) {
             showFloatingBanner = true
-            delay(5_000L)
+            delay(statusBannerDurationMs(statusBanner.kind))
             showFloatingBanner = false
         } else {
             showFloatingBanner = false
@@ -189,6 +194,7 @@ fun SettingsModal(
 
     val rightPaneOverlayHost = remember { SettingsOverlayHostState() }
     val modalOverlayHost = remember { SettingsOverlayHostState() }
+    val confirmDialogController = remember { ConfirmDialogController() }
     val hasRightDrawer = rightPaneOverlayHost.hasActiveOverlay
     val hasModalOverlay = modalOverlayHost.hasActiveOverlay
     val hasAnyOverlay = hasRightDrawer || hasModalOverlay
@@ -258,9 +264,16 @@ fun SettingsModal(
         handleBackNavigation()
     }
 
+    ConfirmDialogHost(
+        controller = confirmDialogController,
+        modalHost = modalOverlayHost,
+        onPostStatusMessage = actions.onPostStatusMessage
+    )
+
     CompositionLocalProvider(
         LocalRightPaneOverlayHost provides rightPaneOverlayHost,
         LocalModalOverlayHost provides modalOverlayHost,
+        LocalConfirmDialogController provides confirmDialogController,
         LocalOverlayLayerDepth provides 0,
         LocalIsActiveFocusLayer provides (!hasAnyOverlay)
     ) {
@@ -382,7 +395,12 @@ fun SettingsModal(
                         .weight(0.30f)
                         .background(TvSurfacePane)
                         .border(1.dp, TvSurfaceBorder)
-                        .focusProperties { if (hasAnyOverlay) enter = { FocusRequester.Cancel } }
+                        .focusProperties {
+                            enter = {
+                                if (hasAnyOverlay) FocusRequester.Cancel
+                                else categoryFocusRequesters[activeCategory.id] ?: FocusRequester.Default
+                            }
+                        }
                         .focusGroup()
                         .verticalScroll(masterScrollState)
                         .padding(horizontal = 18.dp, vertical = 20.dp),
@@ -591,6 +609,13 @@ fun SettingsModal(
                         .focusProperties {
                             if (hasAnyOverlay) enter = { FocusRequester.Cancel }
                             left = categoryFocusRequesters[activeCategory.id] ?: FocusRequester.Default
+                            exit = { direction ->
+                                if (direction == FocusDirection.Left) {
+                                    categoryFocusRequesters[activeCategory.id] ?: FocusRequester.Default
+                                } else {
+                                    FocusRequester.Default
+                                }
+                            }
                         }
                         .focusGroup()
                 ) {
@@ -785,7 +810,8 @@ fun SettingsModal(
                                     "hariRayaQurban" -> HariRayaAndQurbanSettingsTab(settings, actions)
                                     "liveMakkah" -> MakkahLiveSettingsTab(settings, actions)
                                     "liveMadinah" -> MadinahLiveSettingsTab(settings, actions)
-                                    "liveScreensaver" -> LiveAndScreensaverSettingsTab(settings, actions, activeRole)
+                                    "liveCustom" -> CustomLiveSettingsTab(settings, actions)
+                                    "screensaver" -> ScreensaverStateSettingsTab(settings, actions)
                                     "switches" -> SwitchHardwareSettingsTab(settings, actions)
 
                                     // Category 5: Sistem
@@ -866,40 +892,20 @@ fun SettingsModal(
             )
         }
 
-        // Floating Top-Center Notification Modal (Slim, Translucent, Warning/Yellow Theme)
+        // Floating Top-Center Notification Modal (Success / Error / Info)
         AnimatedVisibility(
-            visible = showFloatingBanner && statusBannerMessage.isNotBlank(),
+            visible = showFloatingBanner && statusBanner.message.isNotBlank(),
             enter = fadeIn() + slideInVertically { -it },
             exit = fadeOut() + slideOutVertically { -it },
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 10.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .widthIn(min = 320.dp, max = 760.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF2B2105).copy(alpha = 0.76f))
-                    .border(1.dp, Color(0xFFFACC15).copy(alpha = 0.85f), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.WarningAmber,
-                    contentDescription = null,
-                    tint = Color(0xFFFACC15),
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = statusBannerMessage,
-                    color = Color(0xFFFEF08A),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            HeaderStatusBanner(
+                message = statusBanner.message,
+                kind = statusBanner.kind,
+                onDismiss = { showFloatingBanner = false }
+            )
         }
     }
     }
@@ -932,13 +938,13 @@ private fun TakjilExcelPreviewDialog(
             Text(
                 text = "Preview Import Jadwal Ta'jil Excel (.xlsx)",
                 color = Color(0xFFF8FAFC),
-                fontSize = 22.sp,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.ExtraBold
             )
             Text(
                 text = "Ditemukan ${previewRows.size} hari dengan total $totalNames nama donatur:",
                 color = TvFocusCyan,
-                fontSize = 15.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
             )
 

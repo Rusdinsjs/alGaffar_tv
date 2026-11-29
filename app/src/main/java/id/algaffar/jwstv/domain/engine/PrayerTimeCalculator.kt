@@ -71,13 +71,17 @@ class PrayerTimeCalculator {
     private val dailyItemsCache = ConcurrentHashMap<DailyItemsCacheKey, List<PrayerTimeItem>>()
 
     fun resolveZoneId(timezone: String): ZoneId {
-        return zoneIdCache.computeIfAbsent(timezone) { tz ->
-            try {
-                ZoneId.of(tz)
-            } catch (_: Exception) {
-                ZoneId.of("Asia/Makassar")
-            }
+        zoneIdCache[timezone]?.let { return it }
+        if (zoneIdCache.size >= 32) {
+            zoneIdCache.clear()
         }
+        val resolved = try {
+            ZoneId.of(timezone)
+        } catch (_: Exception) {
+            ZoneId.of("Asia/Makassar")
+        }
+        zoneIdCache[timezone] = resolved
+        return resolved
     }
 
     /**
@@ -162,6 +166,19 @@ class PrayerTimeCalculator {
         ihtiyati = settings.ihtiyati,
         corrections = settings.corrections
     )
+
+    /**
+     * Returns the cached 8 daily times for [localDate], computing and caching on miss.
+     * Safe to call on every 1Hz tick (e.g. yesterday's Isha recovery or post-Isha schedules).
+     */
+    fun getEightTimesForDate(
+        localDate: LocalDate,
+        zoneId: ZoneId,
+        settings: PrayerSettings
+    ): Map<PrayerId, ZonedDateTime> {
+        val key = buildTimesCacheKey(localDate, zoneId, settings)
+        return getCachedEightTimes(key, settings)
+    }
 
     private fun getCachedEightTimes(
         key: DailyTimesCacheKey,

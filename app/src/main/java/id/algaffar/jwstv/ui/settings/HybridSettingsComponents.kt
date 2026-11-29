@@ -42,13 +42,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,6 +85,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
@@ -109,6 +114,7 @@ import id.algaffar.jwstv.data.cctv.FinancialSummaryData
 import id.algaffar.jwstv.data.media.StorageHealthSnapshot
 import id.algaffar.jwstv.domain.model.AppStateSettings
 import id.algaffar.jwstv.domain.model.UserAccount
+import id.algaffar.jwstv.runtime.StatusBannerKind
 import id.algaffar.jwstv.ui.theme.LocalJwsTheme
 import kotlinx.coroutines.delay
 import java.io.File
@@ -273,7 +279,8 @@ data class SettingsActions(
     val onOpenAndroidSettings: () -> Unit = {},
     val onOpenWifiSettings: () -> Unit = {},
     val onTriggerAppRestartNow: () -> Unit = {},
-    val onTriggerDeviceRebootNow: () -> Unit = {}
+    val onTriggerDeviceRebootNow: () -> Unit = {},
+    val onPostStatusMessage: (String) -> Unit = {}
 )
 
 @Composable
@@ -365,10 +372,11 @@ fun HybridButton(
     isDanger: Boolean = false,
     enabled: Boolean = true,
     icon: ImageVector? = null,
+    focusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalJwsTheme.current
-    val focusRequester = remember { FocusRequester() }
+    val effectiveFocusRequester = focusRequester ?: remember { FocusRequester() }
     var isFocused by remember { mutableStateOf(false) }
 
     val bgColor = when {
@@ -396,8 +404,8 @@ fun HybridButton(
             .clip(RoundedCornerShape(12.dp))
             .background(bgColor)
             .border(if (isFocused) 2.5.dp else 1.dp, borderColor, RoundedCornerShape(12.dp))
-            .focusRequester(focusRequester)
-            .syncHoverToFocus(focusRequester, enabled = enabled)
+            .focusRequester(effectiveFocusRequester)
+            .syncHoverToFocus(effectiveFocusRequester, enabled = enabled)
             .onFocusChanged { isFocused = it.isFocused }
             .focusable(enabled = enabled)
             .clickable(enabled = enabled) { onClick() }
@@ -800,9 +808,36 @@ fun HybridToggleRow(
     }
 }
 
+private fun handleStepperEditKeyEvent(
+    keyEvent: KeyEvent,
+    enabled: Boolean,
+    isEditing: Boolean,
+    onEditingChange: (Boolean) -> Unit,
+    onStep: (Int) -> Unit
+): Boolean {
+    if (!enabled || keyEvent.type != KeyEventType.KeyDown) return false
+    val intent = when (keyEvent.key) {
+        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> SettingsNavigationModel.StepperKeyIntent.CONFIRM
+        Key.DirectionLeft -> SettingsNavigationModel.StepperKeyIntent.LEFT
+        Key.DirectionRight -> SettingsNavigationModel.StepperKeyIntent.RIGHT
+        Key.Escape, Key.Back -> SettingsNavigationModel.StepperKeyIntent.BACK
+        Key.DirectionUp, Key.DirectionDown -> SettingsNavigationModel.StepperKeyIntent.UP_OR_DOWN
+        else -> SettingsNavigationModel.StepperKeyIntent.OTHER
+    }
+    val outcome = SettingsNavigationModel.resolveStepperKey(isEditing = isEditing, intent = intent)
+    if (outcome.nextEditing != isEditing) {
+        onEditingChange(outcome.nextEditing)
+    }
+    if (outcome.stepDelta != 0) {
+        onStep(outcome.stepDelta)
+    }
+    return outcome.consumed
+}
+
 /**
  * Single-Focus Inline Numeric Stepper (`< nilai >`).
- * - D-Pad: Focus the entire row in 1 stop, press Left/Right to decrement/increment immediately.
+ * - D-Pad: Left/Right navigate freely between columns; press OK/Enter to enter edit mode (Amber),
+ *   then Left/Right decrement/increment and OK/Back/Up/Down finish editing.
  * - Mouse / Touch: Click `<` or `>` chips directly (hover syncs focus to the row).
  */
 @Composable
@@ -821,11 +856,42 @@ fun HybridNumberStepper(
 ) {
     val focusRequester = remember { FocusRequester() }
     var isFocused by remember { mutableStateOf(false) }
+    var isEditing by remember { mutableStateOf(false) }
+    var pendingValue by remember { mutableStateOf<Int?>(null) }
+    val displayValue = pendingValue ?: value
+
+    val latestEnabled by rememberUpdatedState(enabled)
+    val latestDisplayValue by rememberUpdatedState(displayValue)
+    val latestMin by rememberUpdatedState(min)
+    val latestMax by rememberUpdatedState(max)
+    val latestStep by rememberUpdatedState(step)
+    val latestOnValueChange by rememberUpdatedState(onValueChange)
+    val latestIsEditing by rememberUpdatedState(isEditing)
+
+    LaunchedEffect(enabled) {
+        if (!enabled) isEditing = false
+    }
+    LaunchedEffect(value, pendingValue) {
+        val pending = pendingValue ?: return@LaunchedEffect
+        if (pending == value) {
+            pendingValue = null
+        } else {
+            delay(450L)
+            pendingValue = null
+        }
+    }
+    BackHandler(enabled = isEditing) {
+        isEditing = false
+    }
 
     fun adjust(deltaSteps: Int) {
-        if (!enabled) return
-        val next = SettingsNavigationModel.computeSteppedInt(value, deltaSteps, min, max, step)
-        if (next != value) onValueChange(next)
+        if (!latestEnabled) return
+        val cur = latestDisplayValue
+        val next = SettingsNavigationModel.computeSteppedInt(cur, deltaSteps, latestMin, latestMax, latestStep)
+        if (next != cur) {
+            pendingValue = next
+            latestOnValueChange(next)
+        }
     }
 
     Row(
@@ -836,31 +902,34 @@ fun HybridNumberStepper(
             .background(
                 when {
                     !enabled -> Color(0xFF1E293B).copy(alpha = 0.45f)
+                    isEditing -> TvFocusAmber.copy(alpha = 0.14f)
                     isFocused -> TvSurfaceRowFocused
                     else -> TvSurfaceRow
                 }
             )
             .border(
-                width = if (isFocused) 2.5.dp else 1.dp,
-                color = if (isFocused) TvFocusCyan else TvSurfaceBorder,
+                width = if (isFocused || isEditing) 2.5.dp else 1.dp,
+                color = when {
+                    isEditing -> TvFocusAmber
+                    isFocused -> TvFocusCyan
+                    else -> TvSurfaceBorder
+                },
                 shape = RoundedCornerShape(14.dp)
             )
             .focusRequester(focusRequester)
             .syncHoverToFocus(focusRequester, enabled = enabled)
-            .onFocusChanged { isFocused = it.isFocused }
+            .onFocusChanged {
+                isFocused = it.isFocused
+                if (!it.isFocused) isEditing = false
+            }
             .onPreviewKeyEvent { keyEvent ->
-                if (!enabled || keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (keyEvent.key) {
-                    Key.DirectionLeft -> {
-                        adjust(-1)
-                        true
-                    }
-                    Key.DirectionRight -> {
-                        adjust(+1)
-                        true
-                    }
-                    else -> false
-                }
+                handleStepperEditKeyEvent(
+                    keyEvent = keyEvent,
+                    enabled = latestEnabled,
+                    isEditing = latestIsEditing,
+                    onEditingChange = { isEditing = it },
+                    onStep = { delta -> adjust(delta) }
+                )
             }
             .focusable(enabled = enabled)
             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -876,7 +945,11 @@ fun HybridNumberStepper(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (isFocused) TvFocusCyan else Color(0xFF94A3B8),
+                    tint = when {
+                        isEditing -> TvFocusAmber
+                        isFocused -> TvFocusCyan
+                        else -> Color(0xFF94A3B8)
+                    },
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -903,34 +976,47 @@ fun HybridNumberStepper(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            val canDecrement = enabled && displayValue > min
             Box(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(
-                        if (enabled && value > min) {
-                            if (isFocused) TvFocusCyan else Color(0xFF1E293B)
-                        } else Color(0xFF111827)
+                        when {
+                            !canDecrement -> Color(0xFF111827)
+                            isEditing -> TvFocusAmber
+                            isFocused -> TvFocusCyan.copy(alpha = 0.22f)
+                            else -> Color(0xFF1E293B)
+                        }
                     )
                     .border(
                         1.dp,
-                        if (isFocused && enabled) TvFocusCyan else TvSurfaceBorder,
+                        when {
+                            !enabled -> TvSurfaceBorder
+                            isEditing -> TvFocusAmber
+                            isFocused -> TvFocusCyan
+                            else -> TvSurfaceBorder
+                        },
                         RoundedCornerShape(10.dp)
                     )
-                    .clickable(enabled = enabled && value > min) { adjust(-1) },
+                    .clickable(enabled = canDecrement) { adjust(-1) },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.ChevronLeft,
                     contentDescription = "Kurangi",
-                    tint = if (isFocused && enabled && value > min) Color(0xFF04111E) else Color(0xFFF8FAFC),
+                    tint = if (isEditing && canDecrement) Color(0xFF04111E) else Color(0xFFF8FAFC),
                     modifier = Modifier.size(22.dp)
                 )
             }
 
             Text(
-                text = if (unit.isBlank()) "$value" else "$value $unit",
-                color = if (enabled) Color(0xFFF8FAFC) else Color(0xFF64748B),
+                text = if (unit.isBlank()) "$displayValue" else "$displayValue $unit",
+                color = when {
+                    !enabled -> Color(0xFF64748B)
+                    isEditing -> TvFocusAmber
+                    else -> Color(0xFFF8FAFC)
+                },
                 fontSize = 15.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.ExtraBold,
@@ -938,27 +1024,36 @@ fun HybridNumberStepper(
                 modifier = Modifier.widthIn(min = 84.dp)
             )
 
+            val canIncrement = enabled && displayValue < max
             Box(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(
-                        if (enabled && value < max) {
-                            if (isFocused) TvFocusCyan else Color(0xFF1E293B)
-                        } else Color(0xFF111827)
+                        when {
+                            !canIncrement -> Color(0xFF111827)
+                            isEditing -> TvFocusAmber
+                            isFocused -> TvFocusCyan.copy(alpha = 0.22f)
+                            else -> Color(0xFF1E293B)
+                        }
                     )
                     .border(
                         1.dp,
-                        if (isFocused && enabled) TvFocusCyan else TvSurfaceBorder,
+                        when {
+                            !enabled -> TvSurfaceBorder
+                            isEditing -> TvFocusAmber
+                            isFocused -> TvFocusCyan
+                            else -> TvSurfaceBorder
+                        },
                         RoundedCornerShape(10.dp)
                     )
-                    .clickable(enabled = enabled && value < max) { adjust(+1) },
+                    .clickable(enabled = canIncrement) { adjust(+1) },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.ChevronRight,
                     contentDescription = "Tambah",
-                    tint = if (isFocused && enabled && value < max) Color(0xFF04111E) else Color(0xFFF8FAFC),
+                    tint = if (isEditing && canIncrement) Color(0xFF04111E) else Color(0xFFF8FAFC),
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -968,7 +1063,8 @@ fun HybridNumberStepper(
 
 /**
  * Single-Focus Inline Option Stepper (`< Opsi >`) for 2–4 discrete choices.
- * Modeled directly after `Resolution < 4K 60Hz >` in `d-pad.jpg`.
+ * - D-Pad: Press OK/Enter to enter edit mode (Amber), then Left/Right switch option and OK/Back/Up/Down exit.
+ * - Mouse / Touch: Click `<` or `>` directly.
  */
 @Composable
 fun HybridInlineOptionStepper(
@@ -983,13 +1079,41 @@ fun HybridInlineOptionStepper(
 ) {
     val focusRequester = remember { FocusRequester() }
     var isFocused by remember { mutableStateOf(false) }
-    val currentIndex = options.indexOfFirst { it.first == selectedId }.coerceAtLeast(0)
-    val currentLabel = options.getOrNull(currentIndex)?.second ?: selectedId
+    var isEditing by remember { mutableStateOf(false) }
+    var pendingSelectedId by remember { mutableStateOf<String?>(null) }
+    val displaySelectedId = pendingSelectedId ?: selectedId
+    val currentIndex = options.indexOfFirst { it.first == displaySelectedId }.coerceAtLeast(0)
+    val currentLabel = options.getOrNull(currentIndex)?.second ?: displaySelectedId
+
+    val latestEnabled by rememberUpdatedState(enabled)
+    val latestOptions by rememberUpdatedState(options)
+    val latestCurrentIndex by rememberUpdatedState(currentIndex)
+    val latestOnSelect by rememberUpdatedState(onSelect)
+    val latestIsEditing by rememberUpdatedState(isEditing)
+
+    LaunchedEffect(enabled) {
+        if (!enabled) isEditing = false
+    }
+    LaunchedEffect(selectedId, pendingSelectedId) {
+        val pending = pendingSelectedId ?: return@LaunchedEffect
+        if (pending == selectedId) {
+            pendingSelectedId = null
+        } else {
+            delay(450L)
+            pendingSelectedId = null
+        }
+    }
+    BackHandler(enabled = isEditing) {
+        isEditing = false
+    }
 
     fun stepOption(delta: Int) {
-        if (!enabled || options.isEmpty()) return
-        val nextIdx = SettingsNavigationModel.computeSteppedOptionIndex(currentIndex, delta, options.size)
-        onSelect(options[nextIdx].first)
+        val opts = latestOptions
+        if (!latestEnabled || opts.isEmpty()) return
+        val nextIdx = SettingsNavigationModel.computeSteppedOptionIndex(latestCurrentIndex, delta, opts.size)
+        val nextId = opts[nextIdx].first
+        pendingSelectedId = nextId
+        latestOnSelect(nextId)
     }
 
     Row(
@@ -1000,31 +1124,34 @@ fun HybridInlineOptionStepper(
             .background(
                 when {
                     !enabled -> Color(0xFF1E293B).copy(alpha = 0.45f)
+                    isEditing -> TvFocusAmber.copy(alpha = 0.14f)
                     isFocused -> TvSurfaceRowFocused
                     else -> TvSurfaceRow
                 }
             )
             .border(
-                width = if (isFocused) 2.5.dp else 1.dp,
-                color = if (isFocused) TvFocusCyan else TvSurfaceBorder,
+                width = if (isFocused || isEditing) 2.5.dp else 1.dp,
+                color = when {
+                    isEditing -> TvFocusAmber
+                    isFocused -> TvFocusCyan
+                    else -> TvSurfaceBorder
+                },
                 shape = RoundedCornerShape(14.dp)
             )
             .focusRequester(focusRequester)
             .syncHoverToFocus(focusRequester, enabled = enabled)
-            .onFocusChanged { isFocused = it.isFocused }
+            .onFocusChanged {
+                isFocused = it.isFocused
+                if (!it.isFocused) isEditing = false
+            }
             .onPreviewKeyEvent { keyEvent ->
-                if (!enabled || keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (keyEvent.key) {
-                    Key.DirectionLeft -> {
-                        stepOption(-1)
-                        true
-                    }
-                    Key.DirectionRight, Key.DirectionCenter, Key.Enter -> {
-                        stepOption(+1)
-                        true
-                    }
-                    else -> false
-                }
+                handleStepperEditKeyEvent(
+                    keyEvent = keyEvent,
+                    enabled = latestEnabled,
+                    isEditing = latestIsEditing,
+                    onEditingChange = { isEditing = it },
+                    onStep = { delta -> stepOption(delta) }
+                )
             }
             .focusable(enabled = enabled)
             .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -1040,7 +1167,11 @@ fun HybridInlineOptionStepper(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (isFocused) TvFocusCyan else Color(0xFF94A3B8),
+                    tint = when {
+                        isEditing -> TvFocusAmber
+                        isFocused -> TvFocusCyan
+                        else -> Color(0xFF94A3B8)
+                    },
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -1071,20 +1202,39 @@ fun HybridInlineOptionStepper(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(RoundedCornerShape(9.dp))
-                    .background(if (isFocused) TvFocusCyan else Color(0xFF1E293B))
+                    .background(
+                        when {
+                            isEditing -> TvFocusAmber
+                            isFocused -> TvFocusCyan.copy(alpha = 0.22f)
+                            else -> Color(0xFF1E293B)
+                        }
+                    )
+                    .border(
+                        1.dp,
+                        when {
+                            isEditing -> TvFocusAmber
+                            isFocused -> TvFocusCyan
+                            else -> TvSurfaceBorder
+                        },
+                        RoundedCornerShape(9.dp)
+                    )
                     .clickable(enabled = enabled) { stepOption(-1) },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.ChevronLeft,
                     contentDescription = "Sebelumnya",
-                    tint = if (isFocused) Color(0xFF04111E) else Color(0xFFF8FAFC),
+                    tint = if (isEditing) Color(0xFF04111E) else Color(0xFFF8FAFC),
                     modifier = Modifier.size(20.dp)
                 )
             }
             Text(
                 text = currentLabel,
-                color = if (isFocused) TvFocusCyan else Color(0xFFF8FAFC),
+                color = when {
+                    isEditing -> TvFocusAmber
+                    isFocused -> TvFocusCyan
+                    else -> Color(0xFFF8FAFC)
+                },
                 fontSize = 14.sp,
                 fontWeight = FontWeight.ExtraBold,
                 textAlign = TextAlign.Center,
@@ -1096,14 +1246,29 @@ fun HybridInlineOptionStepper(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(RoundedCornerShape(9.dp))
-                    .background(if (isFocused) TvFocusCyan else Color(0xFF1E293B))
+                    .background(
+                        when {
+                            isEditing -> TvFocusAmber
+                            isFocused -> TvFocusCyan.copy(alpha = 0.22f)
+                            else -> Color(0xFF1E293B)
+                        }
+                    )
+                    .border(
+                        1.dp,
+                        when {
+                            isEditing -> TvFocusAmber
+                            isFocused -> TvFocusCyan
+                            else -> TvSurfaceBorder
+                        },
+                        RoundedCornerShape(9.dp)
+                    )
                     .clickable(enabled = enabled) { stepOption(+1) },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.ChevronRight,
                     contentDescription = "Berikutnya",
-                    tint = if (isFocused) Color(0xFF04111E) else Color(0xFFF8FAFC),
+                    tint = if (isEditing) Color(0xFF04111E) else Color(0xFFF8FAFC),
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -1112,7 +1277,7 @@ fun HybridInlineOptionStepper(
 }
 
 /**
- * Horizontal Slider Row (`System Volume ━━━━●━━ 85%`) supporting D-Pad Left/Right & Mouse click/drag.
+ * Horizontal Slider Row (`System Volume ━━━━●━━ 85%`) supporting OK-to-edit D-Pad Left/Right & Mouse click/drag.
  */
 @Composable
 fun HybridSliderRow(
@@ -1129,45 +1294,86 @@ fun HybridSliderRow(
 ) {
     val focusRequester = remember { FocusRequester() }
     var isFocused by remember { mutableStateOf(false) }
+    var isEditing by remember { mutableStateOf(false) }
+    var pendingValue by remember { mutableStateOf<Int?>(null) }
+    val displayValue = pendingValue ?: value
     var trackWidthPx by remember { mutableStateOf(1f) }
+    val latestDisplayValue by rememberUpdatedState(displayValue)
+    val latestMin by rememberUpdatedState(min)
+    val latestMax by rememberUpdatedState(max)
+    val latestStep by rememberUpdatedState(step)
     val latestOnValueChange by rememberUpdatedState(onValueChange)
-    val fraction = ((value - min).toFloat() / (max - min).coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+    val latestIsEditing by rememberUpdatedState(isEditing)
+    val fraction = ((displayValue - min).toFloat() / (max - min).coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+
+    LaunchedEffect(value, pendingValue) {
+        val pending = pendingValue ?: return@LaunchedEffect
+        if (pending == value) {
+            pendingValue = null
+        } else {
+            delay(450L)
+            pendingValue = null
+        }
+    }
+    BackHandler(enabled = isEditing) {
+        isEditing = false
+    }
 
     fun updateFromX(xPx: Float) {
+        val cur = latestDisplayValue
+        val lo = latestMin
+        val hi = latestMax
+        val st = latestStep.coerceAtLeast(1)
         val ratio = (xPx / trackWidthPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
-        val raw = min + (ratio * (max - min))
-        val snapped = (min + ((raw - min) / step).roundToInt() * step).coerceIn(min, max)
-        if (snapped != value) latestOnValueChange(snapped)
+        val raw = lo + (ratio * (hi - lo))
+        val snapped = (lo + ((raw - lo) / st).roundToInt() * st).coerceIn(lo, hi)
+        if (snapped != cur) {
+            pendingValue = snapped
+            latestOnValueChange(snapped)
+        }
     }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(if (isFocused) TvSurfaceRowFocused else TvSurfaceRow)
+            .background(
+                when {
+                    isEditing -> TvFocusAmber.copy(alpha = 0.14f)
+                    isFocused -> TvSurfaceRowFocused
+                    else -> TvSurfaceRow
+                }
+            )
             .border(
-                width = if (isFocused) 2.5.dp else 1.dp,
-                color = if (isFocused) TvFocusCyan else TvSurfaceBorder,
+                width = if (isFocused || isEditing) 2.5.dp else 1.dp,
+                color = when {
+                    isEditing -> TvFocusAmber
+                    isFocused -> TvFocusCyan
+                    else -> TvSurfaceBorder
+                },
                 shape = RoundedCornerShape(14.dp)
             )
             .focusRequester(focusRequester)
             .syncHoverToFocus(focusRequester)
-            .onFocusChanged { isFocused = it.isFocused }
+            .onFocusChanged {
+                isFocused = it.isFocused
+                if (!it.isFocused) isEditing = false
+            }
             .onPreviewKeyEvent { keyEvent ->
-                if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (keyEvent.key) {
-                    Key.DirectionLeft -> {
-                        val next = SettingsNavigationModel.computeSteppedInt(value, -1, min, max, step)
-                        if (next != value) onValueChange(next)
-                        true
+                handleStepperEditKeyEvent(
+                    keyEvent = keyEvent,
+                    enabled = true,
+                    isEditing = latestIsEditing,
+                    onEditingChange = { isEditing = it },
+                    onStep = { delta ->
+                        val cur = latestDisplayValue
+                        val next = SettingsNavigationModel.computeSteppedInt(cur, delta, latestMin, latestMax, latestStep)
+                        if (next != cur) {
+                            pendingValue = next
+                            latestOnValueChange(next)
+                        }
                     }
-                    Key.DirectionRight -> {
-                        val next = SettingsNavigationModel.computeSteppedInt(value, +1, min, max, step)
-                        if (next != value) onValueChange(next)
-                        true
-                    }
-                    else -> false
-                }
+                )
             }
             .focusable()
             .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -1183,7 +1389,11 @@ fun HybridSliderRow(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (isFocused) TvFocusCyan else Color(0xFF94A3B8),
+                    tint = when {
+                        isEditing -> TvFocusAmber
+                        isFocused -> TvFocusCyan
+                        else -> Color(0xFF94A3B8)
+                    },
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -1201,6 +1411,7 @@ fun HybridSliderRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            val activeColor = if (isEditing) TvFocusAmber else TvFocusCyan
             Box(
                 modifier = Modifier
                     .width(220.dp)
@@ -1229,22 +1440,26 @@ fun HybridSliderRow(
                         .fillMaxWidth(fraction)
                         .height(6.dp)
                         .clip(CircleShape)
-                        .background(TvFocusCyan)
+                        .background(activeColor)
                 )
                 val thumbX = (fraction * 200f).dp
                 Box(
                     modifier = Modifier
                         .offset(x = thumbX)
-                        .size(if (isFocused) 20.dp else 16.dp)
+                        .size(if (isFocused || isEditing) 20.dp else 16.dp)
                         .clip(CircleShape)
                         .background(Color.White)
-                        .border(2.5.dp, TvFocusCyan, CircleShape)
+                        .border(2.5.dp, activeColor, CircleShape)
                 )
             }
 
             Text(
-                text = "$value$unit",
-                color = if (isFocused) TvFocusCyan else Color(0xFFF8FAFC),
+                text = "$displayValue$unit",
+                color = when {
+                    isEditing -> TvFocusAmber
+                    isFocused -> TvFocusCyan
+                    else -> Color(0xFFF8FAFC)
+                },
                 fontSize = 15.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.ExtraBold,
@@ -2420,3 +2635,318 @@ private fun RecoveryInfoTile(
         )
     }
 }
+
+fun statusBannerDurationMs(kind: StatusBannerKind): Long = when (kind) {
+    StatusBannerKind.ERROR -> 6_000L
+    StatusBannerKind.WARNING -> 5_000L
+    StatusBannerKind.SUCCESS, StatusBannerKind.INFO -> 3_500L
+}
+
+@Composable
+fun HeaderStatusBanner(
+    message: String,
+    kind: StatusBannerKind,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bgColor: Color
+    val borderColor: Color
+    val textColor: Color
+    val iconColor: Color
+    val icon: ImageVector
+
+    when (kind) {
+        StatusBannerKind.SUCCESS -> {
+            bgColor = Color(0xFF064E3B).copy(alpha = 0.94f)
+            borderColor = Color(0xFF10B981)
+            textColor = Color(0xFFECFDF5)
+            iconColor = Color(0xFF34D399)
+            icon = Icons.Default.CheckCircle
+        }
+        StatusBannerKind.ERROR -> {
+            bgColor = Color(0xFF7F1D1D).copy(alpha = 0.95f)
+            borderColor = Color(0xFFEF4444)
+            textColor = Color(0xFFFEF2F2)
+            iconColor = Color(0xFFFCA5A5)
+            icon = Icons.Default.ErrorOutline
+        }
+        StatusBannerKind.WARNING -> {
+            bgColor = Color(0xFF451A03).copy(alpha = 0.94f)
+            borderColor = Color(0xFFF59E0B)
+            textColor = Color(0xFFFEF3C7)
+            iconColor = Color(0xFFFBBF24)
+            icon = Icons.Default.WarningAmber
+        }
+        StatusBannerKind.INFO -> {
+            bgColor = Color(0xFF0C4A6E).copy(alpha = 0.94f)
+            borderColor = TvFocusCyan
+            textColor = Color(0xFFF0F9FF)
+            iconColor = TvFocusCyan
+            icon = Icons.Default.Info
+        }
+    }
+
+    Row(
+        modifier = modifier
+            .widthIn(min = 340.dp, max = 820.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(bgColor)
+            .border(1.5.dp, borderColor, RoundedCornerShape(14.dp))
+            .clickable { onDismiss() }
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconColor,
+            modifier = Modifier.size(20.dp)
+        )
+        Text(
+            text = message,
+            color = textColor,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        Icon(
+            imageVector = Icons.Default.Close,
+            contentDescription = "Tutup notifikasi",
+            tint = textColor.copy(alpha = 0.7f),
+            modifier = Modifier.size(16.dp)
+        )
+    }
+}
+
+data class ConfirmRequest(
+    val title: String = "Konfirmasi Hapus",
+    val message: String,
+    val confirmLabel: String = "Ya, Hapus",
+    val cancelLabel: String = "Batal",
+    val isDanger: Boolean = true,
+    val successMessage: String = "",
+    val onConfirm: () -> Unit,
+    val onCancel: () -> Unit = {}
+)
+
+class ConfirmDialogController {
+    var activeRequest by mutableStateOf<ConfirmRequest?>(null)
+        private set
+
+    fun request(req: ConfirmRequest) {
+        activeRequest = req
+    }
+
+    fun dismiss() {
+        activeRequest = null
+    }
+}
+
+val LocalConfirmDialogController = compositionLocalOf<ConfirmDialogController?> { null }
+
+class DeleteConfirmHelper(
+    private val controller: ConfirmDialogController?,
+    private val actions: SettingsActions
+) {
+    fun request(req: ConfirmRequest) {
+        if (controller != null) {
+            controller.request(req)
+        } else {
+            runCatching { req.onConfirm() }
+                .onSuccess {
+                    if (req.successMessage.isNotBlank()) actions.onPostStatusMessage(req.successMessage)
+                }
+                .onFailure { err ->
+                    actions.onPostStatusMessage("❌ Gagal memproses tindakan: ${err.message}")
+                }
+        }
+    }
+
+    operator fun invoke(
+        itemLabel: String,
+        detail: String = "",
+        title: String? = null,
+        message: String? = null,
+        confirmLabel: String = "Ya, Hapus",
+        cancelLabel: String = "Batal",
+        isDanger: Boolean = true,
+        successMessage: String? = null,
+        onConfirm: () -> Unit
+    ) {
+        val cleanDetail = detail.trim()
+        val labelCap = itemLabel.replaceFirstChar { it.uppercase() }
+        val resolvedTitle = title ?: "Hapus $labelCap?"
+        val resolvedMessage = message ?: if (cleanDetail.isNotBlank()) {
+            "Yakin ingin menghapus $itemLabel \"$cleanDetail\"?\nTindakan ini tidak dapat dibatalkan."
+        } else {
+            "Yakin ingin menghapus $itemLabel ini?\nTindakan ini tidak dapat dibatalkan."
+        }
+        val resolvedSuccess = successMessage ?: if (cleanDetail.isNotBlank()) {
+            "🗑️ $labelCap \"$cleanDetail\" berhasil dihapus."
+        } else {
+            "🗑️ $labelCap berhasil dihapus."
+        }
+        request(
+            ConfirmRequest(
+                title = resolvedTitle,
+                message = resolvedMessage,
+                confirmLabel = confirmLabel,
+                cancelLabel = cancelLabel,
+                isDanger = isDanger,
+                successMessage = resolvedSuccess,
+                onConfirm = onConfirm
+            )
+        )
+    }
+}
+
+@Composable
+fun rememberDeleteConfirm(actions: SettingsActions): DeleteConfirmHelper {
+    val controller = LocalConfirmDialogController.current
+    return remember(controller, actions) { DeleteConfirmHelper(controller, actions) }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun ConfirmDialogHost(
+    controller: ConfirmDialogController,
+    modalHost: SettingsOverlayHostState,
+    onPostStatusMessage: (String) -> Unit
+) {
+    val activeReq = controller.activeRequest ?: return
+
+    val dismissCancel: () -> Unit = {
+        controller.dismiss()
+        activeReq.onCancel()
+        onPostStatusMessage("Dibatalkan.")
+    }
+
+    val executeConfirm: () -> Unit = {
+        controller.dismiss()
+        runCatching { activeReq.onConfirm() }
+            .onSuccess {
+                if (activeReq.successMessage.isNotBlank()) {
+                    onPostStatusMessage(activeReq.successMessage)
+                }
+            }
+            .onFailure { err ->
+                onPostStatusMessage("❌ Gagal memproses tindakan: ${err.message}")
+            }
+    }
+
+    val dialogBody: @Composable () -> Unit = {
+        val cancelFocus = remember(activeReq) { FocusRequester() }
+        val confirmFocus = remember(activeReq) { FocusRequester() }
+
+        LaunchedEffect(activeReq) {
+            delay(24L)
+            runCatching { cancelFocus.requestFocus() }
+        }
+
+        BackHandler(enabled = true) {
+            dismissCancel()
+        }
+
+        val accentColor = if (activeReq.isDanger) Color(0xFFEF4444) else TvFocusCyan
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.78f))
+                .pointerInput(activeReq) { detectTapGestures { dismissCancel() } },
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .width(560.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(TvSurfacePane)
+                    .border(2.dp, accentColor, RoundedCornerShape(22.dp))
+                    .pointerInput(activeReq) { detectTapGestures { } }
+                    .focusProperties { exit = { FocusRequester.Cancel } }
+                    .focusGroup()
+                    .onPreviewKeyEvent { keyEvent ->
+                        if (keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.Escape) {
+                            dismissCancel()
+                            true
+                        } else false
+                    }
+                    .padding(28.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(accentColor.copy(alpha = 0.16f))
+                        .border(1.5.dp, accentColor.copy(alpha = 0.55f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (activeReq.isDanger) Icons.Default.Delete else Icons.Default.WarningAmber,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+
+                Text(
+                    text = activeReq.title,
+                    color = Color(0xFFF8FAFC),
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Black,
+                    textAlign = TextAlign.Center
+                )
+
+                Text(
+                    text = activeReq.message,
+                    color = Color(0xFFCBD5E1),
+                    fontSize = 15.sp,
+                    lineHeight = 22.sp,
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    HybridButton(
+                        label = activeReq.cancelLabel,
+                        onClick = dismissCancel,
+                        focusRequester = cancelFocus,
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusProperties { right = confirmFocus }
+                    )
+                    HybridButton(
+                        label = activeReq.confirmLabel,
+                        icon = if (activeReq.isDanger) Icons.Default.Delete else Icons.Default.Check,
+                        isDanger = activeReq.isDanger,
+                        isPrimary = !activeReq.isDanger,
+                        onClick = executeConfirm,
+                        focusRequester = confirmFocus,
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusProperties { left = cancelFocus }
+                    )
+                }
+            }
+        }
+    }
+
+    val entryId = remember(activeReq) { Any() }
+    val entry = remember(entryId) { SettingsOverlayEntry(entryId, dismissCancel, dialogBody) }
+    entry.onDismiss = dismissCancel
+    entry.content = dialogBody
+    DisposableEffect(modalHost, entryId) {
+        modalHost.attach(entry)
+        onDispose { modalHost.detach(entryId) }
+    }
+}
+

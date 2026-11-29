@@ -175,7 +175,7 @@ fun PrayerLocationSettingsTab(
 
         HybridSectionCard(
             title = "Metode Hisab, Mazhab, Zona Waktu & Koreksi Global",
-            subtitle = "Gunakan ◀ ▶ pada stepper atau OK untuk memilih metode & zona waktu"
+            subtitle = "Tekan OK pada stepper lalu ◀ ▶ untuk ubah nilai, atau OK untuk memilih metode & zona waktu"
         ) {
             if (p.useManualCoordinates) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -219,7 +219,7 @@ fun PrayerLocationSettingsTab(
 
             HybridInlineOptionStepper(
                 label = "Mazhab Perhitungan Ashar",
-                description = "Tekan ◀ ▶ pada D-Pad atau klik panah untuk mengganti mazhab",
+                description = "Tekan OK lalu ◀ ▶ pada D-Pad atau klik panah untuk mengganti mazhab",
                 options = listOf("Shafi" to "Syafi'i / Maliki / Hambali", "Hanafi" to "Hanafi"),
                 selectedId = p.madhab,
                 onSelect = { m -> actions.onUpdateSettings { it.copy(prayerSettings = it.prayerSettings.copy(madhab = m)) } },
@@ -250,24 +250,24 @@ fun PrayerLocationSettingsTab(
 
         HybridSectionCard(
             title = "Koreksi Manual Per Waktu Sholat (-15 s/d +15 Menit)",
-            subtitle = "Fokuskan baris lalu tekan ◀ ▶ untuk fine-tuning selisih jadwal Kemenag lokal"
+            subtitle = "Fokuskan baris, tekan OK lalu ◀ ▶ untuk fine-tuning selisih jadwal Kemenag lokal"
         ) {
             val c = p.corrections
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                HybridNumberStepper("Imsak", c.imsak, { v -> actions.onUpdateSettings { it.copy(prayerSettings = it.prayerSettings.copy(corrections = c.copy(imsak = v))) } }, -15, 15, unit = "mnt", modifier = Modifier.weight(1f))
-                HybridNumberStepper("Subuh", c.fajr, { v -> actions.onUpdateSettings { it.copy(prayerSettings = it.prayerSettings.copy(corrections = c.copy(fajr = v))) } }, -15, 15, unit = "mnt", modifier = Modifier.weight(1f))
+                HybridNumberStepper("Imsak", c.imsak, { v -> actions.onUpdateSettings { it.copy(prayerSettings = it.prayerSettings.copy(corrections = it.prayerSettings.corrections.copy(imsak = v))) } }, -15, 15, unit = "mnt", modifier = Modifier.weight(1f))
+                HybridNumberStepper("Subuh", c.fajr, { v -> actions.onUpdateSettings { it.copy(prayerSettings = it.prayerSettings.copy(corrections = it.prayerSettings.corrections.copy(fajr = v))) } }, -15, 15, unit = "mnt", modifier = Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                HybridNumberStepper("Syuruq", c.sunrise, { v -> actions.onUpdateSettings { it.copy(prayerSettings = it.prayerSettings.copy(corrections = c.copy(sunrise = v))) } }, -15, 15, unit = "mnt", modifier = Modifier.weight(1f))
-                HybridNumberStepper("Dhuha", c.dhuha, { v -> actions.onUpdateSettings { it.copy(prayerSettings = it.prayerSettings.copy(corrections = c.copy(dhuha = v))) } }, -15, 15, unit = "mnt", modifier = Modifier.weight(1f))
+                HybridNumberStepper("Syuruq", c.sunrise, { v -> actions.onUpdateSettings { it.copy(prayerSettings = it.prayerSettings.copy(corrections = it.prayerSettings.corrections.copy(sunrise = v))) } }, -15, 15, unit = "mnt", modifier = Modifier.weight(1f))
+                HybridNumberStepper("Dhuha", c.dhuha, { v -> actions.onUpdateSettings { it.copy(prayerSettings = it.prayerSettings.copy(corrections = it.prayerSettings.corrections.copy(dhuha = v))) } }, -15, 15, unit = "mnt", modifier = Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                HybridNumberStepper("Dzuhur", c.dhuhr, { v -> actions.onUpdateSettings { it.copy(prayerSettings = it.prayerSettings.copy(corrections = c.copy(dhuhr = v))) } }, -15, 15, unit = "mnt", modifier = Modifier.weight(1f))
-                HybridNumberStepper("Ashar", c.asr, { v -> actions.onUpdateSettings { it.copy(prayerSettings = it.prayerSettings.copy(corrections = c.copy(asr = v))) } }, -15, 15, unit = "mnt", modifier = Modifier.weight(1f))
+                HybridNumberStepper("Dzuhur", c.dhuhr, { v -> actions.onUpdateSettings { it.copy(prayerSettings = it.prayerSettings.copy(corrections = it.prayerSettings.corrections.copy(dhuhr = v))) } }, -15, 15, unit = "mnt", modifier = Modifier.weight(1f))
+                HybridNumberStepper("Ashar", c.asr, { v -> actions.onUpdateSettings { it.copy(prayerSettings = it.prayerSettings.copy(corrections = it.prayerSettings.corrections.copy(asr = v))) } }, -15, 15, unit = "mnt", modifier = Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                HybridNumberStepper("Maghrib", c.maghrib, { v -> actions.onUpdateSettings { it.copy(prayerSettings = it.prayerSettings.copy(corrections = c.copy(maghrib = v))) } }, -15, 15, unit = "mnt", modifier = Modifier.weight(1f))
-                HybridNumberStepper("Isya", c.isha, { v -> actions.onUpdateSettings { it.copy(prayerSettings = it.prayerSettings.copy(corrections = c.copy(isha = v))) } }, -15, 15, unit = "mnt", modifier = Modifier.weight(1f))
+                HybridNumberStepper("Maghrib", c.maghrib, { v -> actions.onUpdateSettings { it.copy(prayerSettings = it.prayerSettings.copy(corrections = it.prayerSettings.corrections.copy(maghrib = v))) } }, -15, 15, unit = "mnt", modifier = Modifier.weight(1f))
+                HybridNumberStepper("Isya", c.isha, { v -> actions.onUpdateSettings { it.copy(prayerSettings = it.prayerSettings.copy(corrections = it.prayerSettings.corrections.copy(isha = v))) } }, -15, 15, unit = "mnt", modifier = Modifier.weight(1f))
             }
         }
     }
@@ -313,6 +313,7 @@ fun PrayerStagesSettingsTab(
                             PrayerId.FIVE_FARDHU.forEach { pid ->
                                 updateStage(pid) { it.copy(isTartil = true, isTarhim = true, isAdzan = true) }
                             }
+                            actions.onPostStatusMessage("✅ Semua tahapan Tartil, Tarhim, dan Adzan diaktifkan.")
                         }
                     )
                     HybridButton(
@@ -322,6 +323,7 @@ fun PrayerStagesSettingsTab(
                             PrayerId.FIVE_FARDHU.forEach { pid ->
                                 updateStage(pid) { it.copy(isTartil = false, isTarhim = false, isAdzan = false) }
                             }
+                            actions.onPostStatusMessage("✅ Semua tahapan Tartil, Tarhim, dan Adzan dinonaktifkan.")
                         }
                     )
                 }
@@ -468,6 +470,7 @@ fun AudioSholatSettingsTab(
     actions: SettingsActions
 ) {
     val palette = LocalJwsTheme.current
+    val confirmDelete = rememberDeleteConfirm(actions)
     var selectedSlot by remember { mutableStateOf("fajr") }
     val prayerSlots = listOf(
         "fajr" to "Subuh",
@@ -487,7 +490,7 @@ fun AudioSholatSettingsTab(
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         HybridSectionCard(
             title = "Volume Global & Engine Audio Media3",
-            subtitle = "Tekan ◀ ▶ pada D-Pad atau geser slider untuk mengatur volume master"
+            subtitle = "Tekan OK lalu ◀ ▶ pada D-Pad atau geser slider untuk mengatur volume master"
         ) {
             HybridSliderRow(
                 label = "Volume Global Pemutaran Audio",
@@ -607,7 +610,17 @@ fun AudioSholatSettingsTab(
                                 icon = Icons.Default.Delete,
                                 isDanger = true,
                                 enabled = exists,
-                                onClick = { actions.onDeletePrayerAudio(catId, selectedSlot) }
+                                onClick = {
+                                    val slotLabel = prayerSlots.firstOrNull { it.first == selectedSlot }?.second ?: selectedSlot
+                                    confirmDelete.request(
+                                        ConfirmRequest(
+                                            title = "Hapus Audio $catLabel?",
+                                            message = "Yakin ingin menghapus file audio $catLabel untuk waktu $slotLabel?",
+                                            confirmLabel = "Ya, Hapus",
+                                            onConfirm = { actions.onDeletePrayerAudio(catId, selectedSlot) }
+                                        )
+                                    )
+                                }
                             )
                         }
                     }
@@ -623,6 +636,7 @@ fun CustomAudioSettingsTab(
     actions: SettingsActions
 ) {
     val palette = LocalJwsTheme.current
+    val confirmDelete = rememberDeleteConfirm(actions)
     var activeDrawer by remember { mutableStateOf<String?>(null) } // "live" | "schedule"
     val customAudio = settings.customAudio
     val files by androidx.compose.runtime.produceState(
@@ -635,28 +649,6 @@ fun CustomAudioSettingsTab(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        HybridSectionCard(
-            title = "Siaran Langsung & Jadwal Otomatis",
-            subtitle = "Pilih baris di bawah untuk membuka laci kendali siaran atau jadwal rutin"
-        ) {
-            HybridNavigationRow(
-                label = "Siaran Audio Langsung (On-Air)",
-                description = if (customAudio.isPlayingLive) "SEDANG DIPUTAR: ${customAudio.liveAudioFile}" else "Putar file audio seketika ke speaker masjid (${customAudio.liveDurationMinutes} menit)",
-                valueSummary = if (customAudio.isPlayingLive) "ON-AIR" else "Standby",
-                icon = Icons.Default.Radio,
-                accentBadgeColor = if (customAudio.isPlayingLive) Color(0xFF10B981) else TvFocusCyan,
-                onClick = { activeDrawer = "live" }
-            )
-            HybridNavigationRow(
-                label = "Jadwal Audio Otomatis",
-                description = "Pemutaran rutin mingguan (mis. pengajian pagi Jum'at) atau satu kali",
-                valueSummary = "${customAudio.schedules.size} Jadwal",
-                icon = Icons.Default.Schedule,
-                accentBadgeColor = TvFocusCyan,
-                onClick = { activeDrawer = "schedule" }
-            )
-        }
-
         HybridSectionCard(
             title = "Perpustakaan Audio Kustom (${files.size} File)",
             subtitle = "Impor file audio MP3/WAV/M4A dari Memori Internal TV atau Flashdisk USB",
@@ -704,6 +696,7 @@ fun CustomAudioSettingsTab(
                                     actions.onUpdateSettings { prev ->
                                         prev.copy(customAudio = prev.customAudio.copy(liveAudioFile = "audio/custom/$name"))
                                     }
+                                    actions.onPostStatusMessage("✅ File '$name' dipilih untuk Siaran Audio Langsung.")
                                     activeDrawer = "live"
                                 }
                             )
@@ -711,12 +704,43 @@ fun CustomAudioSettingsTab(
                                 label = "Hapus",
                                 icon = Icons.Default.Delete,
                                 isDanger = true,
-                                onClick = { actions.onDeleteCustomAudio(name) }
+                                onClick = {
+                                    confirmDelete.request(
+                                        ConfirmRequest(
+                                            title = "Hapus File Audio Kustom?",
+                                            message = "Yakin ingin menghapus file \"$name\" secara permanen dari memori TV?",
+                                            confirmLabel = "Ya, Hapus",
+                                            onConfirm = { actions.onDeleteCustomAudio(name) }
+                                        )
+                                    )
+                                }
                             )
                         }
                     }
                 }
             }
+        }
+
+        HybridSectionCard(
+            title = "Siaran Langsung & Jadwal Otomatis",
+            subtitle = "Pilih baris di bawah untuk membuka laci kendali siaran atau jadwal rutin"
+        ) {
+            HybridNavigationRow(
+                label = "Siaran Audio Langsung (On-Air)",
+                description = if (customAudio.isPlayingLive) "SEDANG DIPUTAR: ${customAudio.liveAudioFile}" else "Putar file audio seketika ke speaker masjid (${customAudio.liveDurationMinutes} menit)",
+                valueSummary = if (customAudio.isPlayingLive) "ON-AIR" else "Standby",
+                icon = Icons.Default.Radio,
+                accentBadgeColor = if (customAudio.isPlayingLive) Color(0xFF10B981) else TvFocusCyan,
+                onClick = { activeDrawer = "live" }
+            )
+            HybridNavigationRow(
+                label = "Jadwal Audio Otomatis",
+                description = "Pemutaran rutin mingguan (mis. pengajian pagi Jum'at) atau satu kali",
+                valueSummary = "${customAudio.schedules.size} Jadwal",
+                icon = Icons.Default.Schedule,
+                accentBadgeColor = TvFocusCyan,
+                onClick = { activeDrawer = "schedule" }
+            )
         }
     }
 
@@ -753,8 +777,17 @@ fun CustomAudioSettingsTab(
                     isDanger = customAudio.isPlayingLive,
                     enabled = customAudio.liveAudioFile.isNotBlank() || customAudio.isPlayingLive,
                     onClick = {
-                        actions.onUpdateSettings { prev ->
-                            prev.copy(customAudio = prev.customAudio.copy(isPlayingLive = !prev.customAudio.isPlayingLive))
+                        if (!customAudio.isPlayingLive && customAudio.liveAudioFile.isBlank()) {
+                            actions.onPostStatusMessage("❌ Pilih atau isi File Audio Aktif terlebih dahulu!")
+                        } else {
+                            val nextPlaying = !customAudio.isPlayingLive
+                            actions.onUpdateSettings { prev ->
+                                prev.copy(customAudio = prev.customAudio.copy(isPlayingLive = nextPlaying))
+                            }
+                            actions.onPostStatusMessage(
+                                if (nextPlaying) "✅ Siaran audio langsung dimulai."
+                                else "✅ Siaran audio langsung dihentikan."
+                            )
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
@@ -789,6 +822,7 @@ fun CustomAudioSettingsTab(
                             actions.onUpdateSettings { prev ->
                                 prev.copy(customAudio = prev.customAudio.copy(schedules = prev.customAudio.schedules + item))
                             }
+                            actions.onPostStatusMessage("✅ ${item.name} berhasil ditambahkan.")
                         }
                     )
                 }
@@ -837,8 +871,14 @@ fun CustomAudioSettingsTab(
                                         icon = Icons.Default.Delete,
                                         isDanger = true,
                                         onClick = {
-                                            actions.onUpdateSettings { prev ->
-                                                prev.copy(customAudio = prev.customAudio.copy(schedules = prev.customAudio.schedules.filterIndexed { i, _ -> i != idx }))
+                                            val schedLabel = sched.name.ifBlank { "Jadwal #${idx + 1}" }
+                                            confirmDelete(
+                                                itemLabel = "jadwal audio",
+                                                detail = schedLabel
+                                            ) {
+                                                actions.onUpdateSettings { prev ->
+                                                    prev.copy(customAudio = prev.customAudio.copy(schedules = prev.customAudio.schedules.filterIndexed { i, _ -> i != idx }))
+                                                }
                                             }
                                         }
                                     )

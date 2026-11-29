@@ -557,6 +557,7 @@ data class SlideItem(
     val title: String = "",
     val content: String = "",
     val type: String = "image", // "welcome" | "analog_clock" | "text" | "image" | "video" | system slide types
+    val source: String = "",    // "system" | "upload" | "custom_text" (inferred if blank for legacy JSON)
     val imageUrl: String = "",
     val videoUrl: String = "",
     val duration: Int = 10, // seconds
@@ -571,19 +572,40 @@ data class SlideItem(
     val hideQrCard: Boolean = false,
     val textStyle: SlideTextStyle = SlideTextStyle()
 ) {
+    fun resolvedSource(): String {
+        val raw = source.lowercase().trim()
+        if (raw == SOURCE_SYSTEM || raw == SOURCE_UPLOAD || raw == SOURCE_CUSTOM_TEXT) return raw
+        return when (type.lowercase().trim()) {
+            "text" -> SOURCE_CUSTOM_TEXT
+            "image", "video" -> SOURCE_UPLOAD
+            else -> SOURCE_SYSTEM
+        }
+    }
+
+    fun isProtectedSystemSlide(): Boolean =
+        id == DEFAULT_WELCOME_ID || id == DEFAULT_ANALOG_CLOCK_ID
+
     companion object {
+        const val SOURCE_SYSTEM = "system"
+        const val SOURCE_UPLOAD = "upload"
+        const val SOURCE_CUSTOM_TEXT = "custom_text"
+
+        const val DEFAULT_WELCOME_ID = "default-slide-welcome"
+        const val DEFAULT_ANALOG_CLOCK_ID = "default-slide-analog-clock"
+
         const val DEFAULT_WELCOME_TEMPLATE: String =
             "SELAMAT DATANG DI\n{{Nama Masjid}}\n{{Alamat Masjid}}\nSELAMA BERADA DI DALAM MASJID\nHARAP TENANG DAN KHIDMAT"
 
         /**
-         * Default system slides mirroring `DEFAULT_SLIDE_SETTINGS` in `jws-android-algaffar/src/types/appState.ts`.
+         * Default system slides (`welcome` & `analog_clock`) used as default in all states.
          */
         fun defaultSystemSlides(): List<SlideItem> = listOf(
             SlideItem(
-                id = "default-slide-welcome",
+                id = DEFAULT_WELCOME_ID,
                 title = "Ucapan Selamat Datang di Masjid",
                 content = DEFAULT_WELCOME_TEMPLATE,
                 type = "welcome",
+                source = SOURCE_SYSTEM,
                 duration = 15,
                 enabled = true,
                 showInMain = true,
@@ -594,10 +616,11 @@ data class SlideItem(
                 showInIdulAdha = true
             ),
             SlideItem(
-                id = "default-slide-analog-clock",
+                id = DEFAULT_ANALOG_CLOCK_ID,
                 title = "Jam Analog Besar",
                 content = "Jam Analog Besar",
                 type = "analog_clock",
+                source = SOURCE_SYSTEM,
                 duration = 20,
                 enabled = true,
                 showInMain = true,
@@ -633,13 +656,112 @@ data class FloatingOverlayItem(
     }
 }
 
+@Serializable
+data class SlideshowOverlaySettings(
+    val overlayIds: List<String> = emptyList(),
+    val overlayPosition: String = SlideshowGroup.POS_BOTTOM_LEFT, // "top-left" | "bottom-left" | "top-right" | "bottom-right"
+    val qrContentIds: List<String> = emptyList(), // subset of ["qr_infaq", "qr_finance"]
+    val qrPositionMode: String = SlideshowGroup.QR_POS_AUTO_OPPOSITE // "auto_opposite" | "top-left" | "bottom-left" | "top-right" | "bottom-right"
+) {
+    val normalizedOverlayPosition: String
+        get() = SlideshowGroup.normalizeCornerPosition(overlayPosition)
+
+    val resolvedQrCardPosition: String
+        get() = if (qrPositionMode == SlideshowGroup.QR_POS_AUTO_OPPOSITE || qrPositionMode.isBlank()) {
+            SlideshowGroup.oppositeHorizontalPosition(normalizedOverlayPosition)
+        } else {
+            SlideshowGroup.normalizeCornerPosition(qrPositionMode)
+        }
+
+    val normalizedQrContentIds: List<String>
+        get() = qrContentIds.filter { it == QR_CONTENT_INFAQ || it == QR_CONTENT_FINANCE }.distinct()
+
+    val hasAnyQr: Boolean
+        get() = normalizedQrContentIds.isNotEmpty()
+
+    fun resolveActiveOverlays(allOverlays: List<FloatingOverlayItem>): List<FloatingOverlayItem> {
+        if (overlayIds.isEmpty()) return emptyList()
+        val byId = allOverlays.associateBy { it.id }
+        return overlayIds.mapNotNull { byId[it] }
+            .filter { it.title.isNotBlank() || it.message.isNotBlank() }
+    }
+
+    companion object {
+        const val QR_CONTENT_INFAQ = "qr_infaq"
+        const val QR_CONTENT_FINANCE = "qr_finance"
+        val ALL_QR_CONTENTS: List<String> = listOf(QR_CONTENT_INFAQ, QR_CONTENT_FINANCE)
+    }
+}
+
+enum class SlideshowDisplayArea(val key: String, val label: String) {
+    SLIDESHOW_BOX("slideshow", "Area Slideshow"),
+    FULLSCREEN("fullscreen", "Fullscreen"),
+    BOTH("both", "Keduanya");
+
+    companion object {
+        fun fromKey(raw: String): SlideshowDisplayArea = when (raw.lowercase().trim()) {
+            "slideshow", "main" -> SLIDESHOW_BOX
+            "fullscreen" -> FULLSCREEN
+            else -> BOTH
+        }
+    }
+}
+
+enum class OverlayRenderArea(val key: String, val label: String) {
+    HIDDEN("hidden", "Sembunyikan"),
+    SLIDESHOW_BOX("slideshow", "Area Slideshow"),
+    FULLSCREEN("fullscreen", "Fullscreen");
+
+    companion object {
+        fun fromKey(raw: String): OverlayRenderArea = when (raw.lowercase().trim()) {
+            "hidden", "none", "off" -> HIDDEN
+            "fullscreen" -> FULLSCREEN
+            else -> SLIDESHOW_BOX
+        }
+    }
+}
+
 enum class SlideshowTargetState(val key: String, val label: String) {
-    MAIN("main", "MainSlideContainer"),
-    FULLSCREEN("slideshow", "Slide Fullscreen"),
-    JUMAT("jumat", "Jum'at"),
-    RAMADHAN("ramadhan", "Ramadhan"),
+    STANDBY("standby", "Standby"),
+    STANDBY_SLIDESHOW("standby_slideshow", "Slideshow Fullscreen"),
+    TARTIL("tartil", "Tartil"),
+    TARHIM("tarhim", "Tarhim"),
+    WAKTU_JUMAT("waktu_jumat", "Waktu Jum'at"),
+    TARAWIH("tarawih", "Tarawih"),
     IDUL_FITRI("idul_fitri", "Idul Fitri"),
-    IDUL_ADHA("idul_adha", "Idul Adha")
+    IDUL_FITRI_STANDBY("idul_fitri_standby", "Idul Fitri Standby"),
+    IDUL_ADHA("idul_adha", "Idul Adha"),
+    IDUL_ADHA_STANDBY("idul_adha_standby", "Idul Adha Standby"),
+    INFO_QURBAN("info_qurban", "Info Qurban");
+
+    val isStandbyContext: Boolean
+        get() = this == STANDBY ||
+            this == IDUL_FITRI_STANDBY ||
+            this == IDUL_ADHA_STANDBY
+
+    val isFullscreenContext: Boolean
+        get() = !isStandbyContext
+
+    companion object {
+        val allKeys: List<String> = entries.map { it.key }
+        val standbyEntries: List<SlideshowTargetState> = entries.filter { it.isStandbyContext }
+        val fullscreenEntries: List<SlideshowTargetState> = entries.filter { it.isFullscreenContext }
+
+        fun fromKey(key: String): SlideshowTargetState? = when (key.lowercase().trim()) {
+            "main", "standby" -> STANDBY
+            "slideshow", "standby_slideshow" -> STANDBY_SLIDESHOW
+            "tartil" -> TARTIL
+            "tarhim" -> TARHIM
+            "jumat", "waktu_jumat" -> WAKTU_JUMAT
+            "ramadhan", "tarawih" -> TARAWIH
+            "idul_fitri" -> IDUL_FITRI
+            "idul_fitri_standby" -> IDUL_FITRI_STANDBY
+            "idul_adha" -> IDUL_ADHA
+            "idul_adha_standby" -> IDUL_ADHA_STANDBY
+            "info_qurban" -> INFO_QURBAN
+            else -> null
+        }
+    }
 }
 
 @Serializable
@@ -647,10 +769,30 @@ data class SlideshowGroup(
     val id: String = "",
     val name: String = "Group 1",
     val enabled: Boolean = true,
-    val slides: List<SlideItem> = emptyList(),
+    val slideIds: List<String> = emptyList(),
+    val slides: List<SlideItem> = emptyList(), // Legacy embedded slides kept for migration & JSON compatibility
+    val displayArea: String = SlideshowDisplayArea.BOTH.key, // Legacy field auto-derived from targetStates
+    val targetStates: List<String> = emptyList(),
+    // Independent extra display settings per context (null = legacy JSON fallback)
+    val standbyExtras: SlideshowOverlaySettings? = null,
+    val fullscreenExtras: SlideshowOverlaySettings? = null,
+    // Legacy shared overlay & QR fields kept for JSON & remote backward compatibility
     val overlayIds: List<String> = emptyList(),
-    val overlayPosition: String = "bottom-left", // "top-left" | "bottom-left" | "top-right" | "bottom-right"
-    val showQrCard: Boolean = true,
+    val overlayRenderArea: String = OverlayRenderArea.SLIDESHOW_BOX.key, // "hidden" | "slideshow" | "fullscreen"
+    val overlayPosition: String = POS_BOTTOM_LEFT, // "top-left" | "bottom-left" | "top-right" | "bottom-right"
+    val qrRenderArea: String = OverlayRenderArea.SLIDESHOW_BOX.key, // "hidden" | "slideshow" | "fullscreen"
+    val qrPositionMode: String = QR_POS_AUTO_OPPOSITE, // "auto_opposite" | "top-left" | "bottom-left" | "top-right" | "bottom-right"
+    val showQrCard: Boolean = true, // Legacy boolean kept synced with qrRenderArea != "hidden"
+    // Modular HUD toggles & positions (effective when group renders in Fullscreen)
+    val showIdentitySimple: Boolean = false,
+    val showDateCard: Boolean = false,
+    val showClockCard: Boolean = false,
+    val hudHeaderPosition: String = HUD_HEADER_TOP, // "top" | "top-reversed"
+    val showPrayerCarousel: Boolean = false,
+    val hudCarouselPosition: String = HUD_CAROUSEL_BOTTOM, // "bottom" | "left" | "right"
+    val showNextPrayerCard: Boolean = false,
+    val nextPrayerPosition: String = POS_BOTTOM_RIGHT, // "top-left" | "top-right" | "bottom-left" | "bottom-right"
+    // Legacy state booleans kept for JSON compatibility
     val showInMain: Boolean = true,
     val showInSlideshow: Boolean = true,
     val showInJumat: Boolean = false,
@@ -658,11 +800,110 @@ data class SlideshowGroup(
     val showInIdulFitri: Boolean = false,
     val showInIdulAdha: Boolean = false
 ) {
+    fun derivedDisplayArea(states: Set<SlideshowTargetState> = resolvedTargetStates()): SlideshowDisplayArea {
+        val hasStandby = states.any { it.isStandbyContext }
+        val hasFullscreen = states.any { it.isFullscreenContext }
+        return when {
+            hasStandby && hasFullscreen -> SlideshowDisplayArea.BOTH
+            hasStandby -> SlideshowDisplayArea.SLIDESHOW_BOX
+            hasFullscreen -> SlideshowDisplayArea.FULLSCREEN
+            else -> SlideshowDisplayArea.fromKey(displayArea)
+        }
+    }
+
+    fun resolvedDisplayArea(): SlideshowDisplayArea =
+        if (targetStates.isNotEmpty()) derivedDisplayArea() else SlideshowDisplayArea.fromKey(displayArea)
+
+    fun matchesArea(area: SlideshowDisplayArea): Boolean {
+        val configured = resolvedDisplayArea()
+        return configured == SlideshowDisplayArea.BOTH || area == SlideshowDisplayArea.BOTH || configured == area
+    }
+
+    val hasStandbyTargetState: Boolean
+        get() = resolvedTargetStates().any { it.isStandbyContext }
+
+    val hasFullscreenTargetState: Boolean
+        get() = resolvedTargetStates().any { it.isFullscreenContext }
+
+    fun resolvedStandbyExtras(): SlideshowOverlaySettings {
+        if (standbyExtras != null) return standbyExtras
+        val ovIds = if (resolvedOverlayArea() == OverlayRenderArea.SLIDESHOW_BOX) overlayIds else emptyList()
+        val qrIds = if (resolvedQrArea() == OverlayRenderArea.SLIDESHOW_BOX) {
+            SlideshowOverlaySettings.ALL_QR_CONTENTS
+        } else {
+            emptyList()
+        }
+        return SlideshowOverlaySettings(
+            overlayIds = ovIds,
+            overlayPosition = normalizedOverlayPosition,
+            qrContentIds = qrIds,
+            qrPositionMode = qrPositionMode
+        )
+    }
+
+    fun resolvedFullscreenExtras(): SlideshowOverlaySettings {
+        if (fullscreenExtras != null) return fullscreenExtras
+        val ovIds = if (resolvedOverlayArea() != OverlayRenderArea.HIDDEN) overlayIds else emptyList()
+        val qrIds = if (resolvedQrArea() != OverlayRenderArea.HIDDEN) {
+            SlideshowOverlaySettings.ALL_QR_CONTENTS
+        } else {
+            emptyList()
+        }
+        return SlideshowOverlaySettings(
+            overlayIds = ovIds,
+            overlayPosition = normalizedOverlayPosition,
+            qrContentIds = qrIds,
+            qrPositionMode = qrPositionMode
+        )
+    }
+
+    fun extrasFor(isFullscreen: Boolean): SlideshowOverlaySettings =
+        if (isFullscreen) resolvedFullscreenExtras() else resolvedStandbyExtras()
+
+    val hasAnyHeaderHud: Boolean
+        get() = showIdentitySimple || showDateCard || showClockCard
+
+    val activeHudCount: Int
+        get() = listOf(
+            showIdentitySimple,
+            showDateCard,
+            showClockCard,
+            showPrayerCarousel,
+            showNextPrayerCard
+        ).count { it }
+
+    val normalizedHudHeaderPosition: String
+        get() = normalizeHudHeaderPosition(hudHeaderPosition)
+
+    val normalizedHudCarouselPosition: String
+        get() = normalizeHudCarouselPosition(hudCarouselPosition)
+
+    val normalizedNextPrayerPosition: String
+        get() = normalizeCornerPosition(nextPrayerPosition)
+
+    fun resolvedSlideIds(): List<String> =
+        if (slideIds.isNotEmpty()) slideIds else slides.map { it.id }.filter { it.isNotBlank() }
+
+    fun resolvedSlides(library: List<SlideItem>): List<SlideItem> {
+        if (slideIds.isNotEmpty()) {
+            val byId = library.associateBy { it.id }
+            val resolved = slideIds.mapNotNull { byId[it] }
+            if (resolved.isNotEmpty()) return resolved
+        }
+        if (slides.isNotEmpty()) return slides
+        return emptyList()
+    }
+
     val activeSlides: List<SlideItem>
         get() = slides.filter { it.enabled }
 
-    fun activeSlidesFor(settings: AppStateSettings): List<SlideItem> =
-        slides.filter { it.enabled && (it.type != "iduladha_qurban" || settings.infoQurban.enabled) }
+    fun activeSlidesFor(settings: AppStateSettings): List<SlideItem> {
+        val resolved = resolvedSlides(settings.slides)
+        return resolved.filter { it.enabled && (it.type != "iduladha_qurban" || settings.infoQurban.enabled) }
+    }
+
+    fun totalDurationSecondsFor(settings: AppStateSettings): Int =
+        activeSlidesFor(settings).sumOf { it.duration.coerceIn(4, 120) }
 
     val totalDurationSeconds: Int
         get() = activeSlides.sumOf { it.duration.coerceIn(4, 120) }
@@ -673,21 +914,42 @@ data class SlideshowGroup(
     val normalizedOverlayPosition: String
         get() = normalizeCornerPosition(overlayPosition)
 
+    fun resolvedOverlayArea(): OverlayRenderArea = OverlayRenderArea.fromKey(overlayRenderArea)
+
+    fun resolvedQrArea(): OverlayRenderArea {
+        val area = OverlayRenderArea.fromKey(qrRenderArea)
+        if (!showQrCard && qrRenderArea == OverlayRenderArea.SLIDESHOW_BOX.key) {
+            return OverlayRenderArea.HIDDEN
+        }
+        return area
+    }
+
     /**
-     * Card QR Infaq & QR Kas Online selalu ditampilkan berlawanan kiri/kanan
-     * dengan posisi Floating Overlay pada baris vertikal yang sama.
+     * Card QR Infaq & QR Kas Online defaults to horizontally opposite of Floating Overlay
+     * when `qrPositionMode == "auto_opposite"`, or uses the explicitly chosen corner.
      */
     val qrCardPosition: String
-        get() = oppositeHorizontalPosition(normalizedOverlayPosition)
+        get() = if (qrPositionMode == QR_POS_AUTO_OPPOSITE || qrPositionMode.isBlank()) {
+            oppositeHorizontalPosition(normalizedOverlayPosition)
+        } else {
+            normalizeCornerPosition(qrPositionMode)
+        }
 
-    fun matchesState(state: SlideshowTargetState): Boolean = when (state) {
-        SlideshowTargetState.MAIN -> showInMain
-        SlideshowTargetState.FULLSCREEN -> showInSlideshow
-        SlideshowTargetState.JUMAT -> showInJumat
-        SlideshowTargetState.RAMADHAN -> showInRamadhan
-        SlideshowTargetState.IDUL_FITRI -> showInIdulFitri
-        SlideshowTargetState.IDUL_ADHA -> showInIdulAdha
+    fun resolvedTargetStates(): Set<SlideshowTargetState> {
+        if (targetStates.isNotEmpty()) {
+            return targetStates.mapNotNull { SlideshowTargetState.fromKey(it) }.toSet()
+        }
+        return buildSet {
+            if (showInMain) add(SlideshowTargetState.STANDBY)
+            if (showInSlideshow) add(SlideshowTargetState.STANDBY_SLIDESHOW)
+            if (showInJumat) add(SlideshowTargetState.WAKTU_JUMAT)
+            if (showInRamadhan) add(SlideshowTargetState.TARAWIH)
+            if (showInIdulFitri) add(SlideshowTargetState.IDUL_FITRI)
+            if (showInIdulAdha) add(SlideshowTargetState.IDUL_ADHA)
+        }
     }
+
+    fun matchesState(state: SlideshowTargetState): Boolean = state in resolvedTargetStates()
 
     fun resolveActiveOverlays(allOverlays: List<FloatingOverlayItem>): List<FloatingOverlayItem> {
         if (overlayIds.isEmpty()) return emptyList()
@@ -696,9 +958,9 @@ data class SlideshowGroup(
             .filter { it.title.isNotBlank() || it.message.isNotBlank() }
     }
 
-    fun overlayDurationMillis(activeOverlayCount: Int): Long {
+    fun overlayDurationMillis(activeOverlayCount: Int, totalDurationSec: Int = totalDurationSeconds): Long {
         if (activeOverlayCount <= 0) return 0L
-        val totalMs = totalDurationSeconds.coerceAtLeast(1) * 1000L
+        val totalMs = totalDurationSec.coerceAtLeast(1) * 1000L
         return (totalMs / activeOverlayCount).coerceAtLeast(1000L)
     }
 
@@ -707,12 +969,36 @@ data class SlideshowGroup(
         const val POS_BOTTOM_LEFT = "bottom-left"
         const val POS_TOP_RIGHT = "top-right"
         const val POS_BOTTOM_RIGHT = "bottom-right"
+        const val QR_POS_AUTO_OPPOSITE = "auto_opposite"
+
+        const val HUD_HEADER_TOP = "top"
+        const val HUD_HEADER_TOP_REVERSED = "top-reversed"
+
+        const val HUD_CAROUSEL_BOTTOM = "bottom"
+        const val HUD_CAROUSEL_LEFT = "left"
+        const val HUD_CAROUSEL_RIGHT = "right"
 
         fun normalizeCornerPosition(raw: String): String = when (raw.lowercase().trim()) {
             "top-left", "top" -> POS_TOP_LEFT
             "top-right" -> POS_TOP_RIGHT
             "bottom-right" -> POS_BOTTOM_RIGHT
             else -> POS_BOTTOM_LEFT
+        }
+
+        fun normalizeBottomCornerPosition(raw: String): String = when (raw.lowercase().trim()) {
+            "bottom-left", "top-left", "left" -> POS_BOTTOM_LEFT
+            else -> POS_BOTTOM_RIGHT
+        }
+
+        fun normalizeHudHeaderPosition(raw: String): String = when (raw.lowercase().trim()) {
+            HUD_HEADER_TOP_REVERSED, "reversed", "right" -> HUD_HEADER_TOP_REVERSED
+            else -> HUD_HEADER_TOP
+        }
+
+        fun normalizeHudCarouselPosition(raw: String): String = when (raw.lowercase().trim()) {
+            HUD_CAROUSEL_LEFT -> HUD_CAROUSEL_LEFT
+            HUD_CAROUSEL_RIGHT -> HUD_CAROUSEL_RIGHT
+            else -> HUD_CAROUSEL_BOTTOM
         }
 
         fun oppositeHorizontalPosition(pos: String): String = when (normalizeCornerPosition(pos)) {
@@ -740,23 +1026,40 @@ data class SlideshowGroup(
             return "Group $n"
         }
 
-        fun defaultGroups(): List<SlideshowGroup> = listOf(
-            SlideshowGroup(
-                id = "group-default-1",
-                name = "Group 1",
-                enabled = true,
-                slides = SlideItem.defaultSystemSlides(),
-                overlayIds = FloatingOverlayItem.defaultItems().map { it.id },
+        fun defaultGroups(): List<SlideshowGroup> {
+            val defaultOverlayIds = FloatingOverlayItem.defaultItems().map { it.id }
+            val defaultExtras = SlideshowOverlaySettings(
+                overlayIds = defaultOverlayIds,
                 overlayPosition = POS_BOTTOM_LEFT,
-                showQrCard = true,
-                showInMain = true,
-                showInSlideshow = true,
-                showInJumat = false,
-                showInRamadhan = false,
-                showInIdulFitri = false,
-                showInIdulAdha = false
+                qrContentIds = SlideshowOverlaySettings.ALL_QR_CONTENTS,
+                qrPositionMode = QR_POS_AUTO_OPPOSITE
             )
-        )
+            return listOf(
+                SlideshowGroup(
+                    id = "group-default-1",
+                    name = "Group 1",
+                    enabled = true,
+                    slideIds = SlideItem.defaultSystemSlides().map { it.id },
+                    slides = SlideItem.defaultSystemSlides(),
+                    displayArea = SlideshowDisplayArea.BOTH.key,
+                    targetStates = SlideshowTargetState.allKeys,
+                    standbyExtras = defaultExtras,
+                    fullscreenExtras = defaultExtras,
+                    overlayIds = defaultOverlayIds,
+                    overlayRenderArea = OverlayRenderArea.SLIDESHOW_BOX.key,
+                    overlayPosition = POS_BOTTOM_LEFT,
+                    qrRenderArea = OverlayRenderArea.SLIDESHOW_BOX.key,
+                    qrPositionMode = QR_POS_AUTO_OPPOSITE,
+                    showQrCard = true,
+                    showInMain = true,
+                    showInSlideshow = true,
+                    showInJumat = true,
+                    showInRamadhan = true,
+                    showInIdulFitri = true,
+                    showInIdulAdha = true
+                )
+            )
+        }
     }
 }
 
@@ -799,6 +1102,9 @@ data class LiveScheduleTrigger(
 @Serializable
 data class LiveSettings(
     val enabled: Boolean = false,
+    val makkahEnabled: Boolean = false,
+    val madinahEnabled: Boolean = false,
+    val customEnabled: Boolean = false,
     val source: String = "makkah", // "makkah" | "madinah" | "custom"
     val customVideoId: String = "",
     val makkahVideoId: String = "Cm1v4bteXbI",
@@ -856,7 +1162,7 @@ data class OnlineFinanceSettings(
     val nomorRekening: String = "",
     val atasNama: String = "",
     val refreshIntervalMinutes: Int = 15,
-    val showInMainSlide: Boolean = false,
+    val showInMainSlide: Boolean = false, // legacy field kept for JSON compatibility
     val showFloatingOnMain: Boolean = true,
     val slideDuration: Int = 15
 )
@@ -1213,7 +1519,7 @@ data class ScreenTextsSettings(
 
 @Serializable
 data class AppStateSettings(
-    val schemaVersion: Int = 6,
+    val schemaVersion: Int = 8,
     val onboardingCompleted: Boolean = false,
     val currentState: AppState = AppState.STANDBY,
     val brand: BrandSettings = BrandSettings(),
@@ -1270,9 +1576,111 @@ data class AppStateSettings(
     val users: List<UserAccount> = listOf(UserAccount())
 ) {
     /**
-     * Resolves enabled [SlideshowGroup]s targeting the specified [state] that contain at least one enabled slide.
+     * Resolves enabled [SlideshowGroup]s explicitly configured for [state] and optional [area].
+     * For `*_standby` states, temporarily replaces `standby` when dedicated groups exist,
+     * falling back to `standby` groups if none are configured.
      */
-    fun resolveGroupsForState(state: SlideshowTargetState): List<SlideshowGroup> {
-        return slideGroups.filter { it.enabled && it.matchesState(state) && it.activeSlidesFor(this).isNotEmpty() }
+    fun resolveConfiguredGroupsForState(
+        state: SlideshowTargetState,
+        area: SlideshowDisplayArea? = null
+    ): List<SlideshowGroup> {
+        fun filterFor(target: SlideshowTargetState): List<SlideshowGroup> =
+            slideGroups.filter { grp ->
+                grp.enabled &&
+                    grp.matchesState(target) &&
+                    (area == null || grp.matchesArea(area)) &&
+                    grp.activeSlidesFor(this).isNotEmpty()
+            }
+
+        val direct = filterFor(state)
+        if (direct.isNotEmpty()) return direct
+
+        if (state == SlideshowTargetState.IDUL_FITRI_STANDBY ||
+            state == SlideshowTargetState.IDUL_ADHA_STANDBY
+        ) {
+            return filterFor(SlideshowTargetState.STANDBY)
+        }
+
+        return emptyList()
     }
+
+    /**
+     * Resolves enabled [SlideshowGroup]s for [state] and optional [area], always falling back
+     * to default `welcome` & `analog_clock` slides so no state is ever blank.
+     */
+    fun resolveGroupsForState(
+        state: SlideshowTargetState,
+        area: SlideshowDisplayArea? = null
+    ): List<SlideshowGroup> {
+        val configured = resolveConfiguredGroupsForState(state, area)
+        if (configured.isNotEmpty()) return configured
+
+        val defaults = SlideItem.defaultSystemSlides()
+        return listOf(
+            SlideshowGroup(
+                id = "fallback-default-${state.key}",
+                name = "Default",
+                enabled = true,
+                slideIds = defaults.map { it.id },
+                slides = defaults,
+                displayArea = SlideshowDisplayArea.BOTH.key,
+                targetStates = listOf(state.key),
+                standbyExtras = SlideshowOverlaySettings(),
+                fullscreenExtras = SlideshowOverlaySettings(),
+                overlayIds = emptyList(),
+                overlayRenderArea = OverlayRenderArea.HIDDEN.key,
+                qrRenderArea = OverlayRenderArea.HIDDEN.key,
+                showQrCard = false
+            )
+        )
+    }
+
+    /**
+     * Synchronizes [updatedLibrary] and [updatedGroups] so every group only references
+     * slide IDs that still exist in the Library.
+     */
+    fun withLibraryAndGroups(
+        updatedLibrary: List<SlideItem>,
+        updatedGroups: List<SlideshowGroup> = slideGroups
+    ): AppStateSettings {
+        val byId = updatedLibrary.associateBy { it.id }
+        val syncedGroups = updatedGroups.map { grp ->
+            val validIds = grp.resolvedSlideIds().filter { byId.containsKey(it) }
+            grp.copy(
+                slideIds = validIds,
+                slides = validIds.mapNotNull { byId[it] }
+            )
+        }
+        return copy(
+            slides = updatedLibrary,
+            slideGroups = syncedGroups
+        )
+    }
+
+    /**
+     * Deletes [slideId] from the Slide Library (unless protected system slide) and
+     * automatically removes it from every Slideshow Group's slide list.
+     */
+    fun deleteSlideFromLibrary(slideId: String): AppStateSettings {
+        val target = slides.firstOrNull { it.id == slideId }
+        if (target?.isProtectedSystemSlide() == true) return this
+        val updatedLibrary = slides.filterNot { it.id == slideId }
+        return withLibraryAndGroups(updatedLibrary, slideGroups)
+    }
+
+    /**
+     * Prunes deleted floating overlay IDs from all groups (both legacy and per-context extras).
+     */
+    fun pruneGroupOverlays(validOverlayIds: Set<String>): List<SlideshowGroup> =
+        slideGroups.map { grp ->
+            grp.copy(
+                overlayIds = grp.overlayIds.filter { it in validOverlayIds },
+                standbyExtras = grp.standbyExtras?.let { ex ->
+                    ex.copy(overlayIds = ex.overlayIds.filter { it in validOverlayIds })
+                },
+                fullscreenExtras = grp.fullscreenExtras?.let { ex ->
+                    ex.copy(overlayIds = ex.overlayIds.filter { it in validOverlayIds })
+                }
+            )
+        }
 }

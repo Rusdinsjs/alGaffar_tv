@@ -45,8 +45,11 @@ import id.algaffar.jwstv.domain.model.UserAccount
 import id.algaffar.jwstv.ui.JwsRuntimeSnapshot
 import id.algaffar.jwstv.ui.RemoteUiInfo
 import id.algaffar.jwstv.ui.theme.ThemeEngine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -65,6 +68,93 @@ import java.time.LocalDate
 import java.time.ZonedDateTime
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+
+enum class StatusBannerKind {
+    SUCCESS,
+    ERROR,
+    INFO,
+    WARNING
+}
+
+data class StatusBannerEvent(
+    val seq: Long = 0L,
+    val message: String = "",
+    val kind: StatusBannerKind = StatusBannerKind.INFO
+)
+
+fun inferStatusBannerKind(message: String): StatusBannerKind {
+    val trimmed = message.trim()
+    if (trimmed.isEmpty()) return StatusBannerKind.INFO
+    val lower = trimmed.lowercase()
+
+    if (trimmed.startsWith("⚠️") || trimmed.startsWith("⚠") ||
+        lower.contains("dibuka sementara") ||
+        lower.contains("membutuhkan status device owner") ||
+        lower.contains("menggunakan fallback")
+    ) {
+        return StatusBannerKind.WARNING
+    }
+
+    if (trimmed.startsWith("❌") ||
+        lower.startsWith("gagal") ||
+        lower.startsWith("error") ||
+        lower.contains("gagal ") ||
+        lower.contains("tidak valid") ||
+        lower.contains("tidak cocok") ||
+        lower.contains("tidak tersedia") ||
+        lower.contains("tidak ditemukan") ||
+        lower.contains("tidak berisi") ||
+        lower.contains("tidak dapat") ||
+        lower.contains("ditolak") ||
+        lower.contains("melebihi batas") ||
+        lower.contains("belum tersedia") ||
+        lower.contains("wajib diisi") ||
+        lower.contains("tidak boleh kosong")
+    ) {
+        return StatusBannerKind.ERROR
+    }
+
+    if (trimmed.startsWith("⏳") ||
+        lower.startsWith("mengunduh") ||
+        lower.startsWith("mengambil") ||
+        lower.startsWith("menyinkronkan") ||
+        lower.startsWith("menguji") ||
+        lower.startsWith("memeriksa") ||
+        lower.startsWith("mengirim konfigurasi") ||
+        lower.startsWith("dibatalkan")
+    ) {
+        return StatusBannerKind.INFO
+    }
+
+    if (trimmed.startsWith("✅") ||
+        trimmed.startsWith("🗑️") ||
+        trimmed.startsWith("🔄") ||
+        trimmed.startsWith("🕒") ||
+        trimmed.startsWith("🔐") ||
+        lower.contains("berhasil") ||
+        lower.contains("disimpan") ||
+        lower.contains("ditambahkan") ||
+        lower.contains("diperbarui") ||
+        lower.contains("dihapus") ||
+        lower.contains("direset") ||
+        lower.contains("selesai") ||
+        lower.contains("terhubung") ||
+        lower.contains("terkirim") ||
+        lower.contains("dimulai") ||
+        lower.contains("dihentikan") ||
+        lower.contains("dikunci") ||
+        lower.contains("disetujui") ||
+        lower.contains("dibersihkan") ||
+        lower.contains("sudah bersih") ||
+        lower.contains("disinkronkan") ||
+        lower.contains("terverifikasi")
+    ) {
+        return StatusBannerKind.SUCCESS
+    }
+
+    return StatusBannerKind.INFO
+}
 
 /**
  * Process-lifetime 24/7 Kiosk Runtime Engine for Al-Gaffar TV.
@@ -87,7 +177,10 @@ class JwsRuntimeEngine(
     val audioPackDownloader: AudioPackDownloader = AudioPackDownloader(),
     val imagePackDownloader: ImagePackDownloader = ImagePackDownloader()
 ) {
-    private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val engineExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        AppLogger.error("RUNTIME", "Uncaught coroutine error: ${throwable.javaClass.simpleName}: ${throwable.message}")
+    }
+    private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + engineExceptionHandler)
     private val started = AtomicBoolean(false)
 
     @Volatile
@@ -187,8 +280,21 @@ class JwsRuntimeEngine(
     )
     val remoteUiInfoFlow: StateFlow<RemoteUiInfo> = _remoteUiInfoFlow.asStateFlow()
 
-    private val _statusBannerMessage = MutableStateFlow("")
-    val statusBannerMessage: StateFlow<String> = _statusBannerMessage.asStateFlow()
+    private val statusBannerSeq = AtomicLong(0L)
+    @Volatile
+    private var lastExplicitBannerAtMs: Long = 0L
+    private var autoSaveBannerJob: Job? = null
+
+    private val _statusBannerEvent = MutableStateFlow(StatusBannerEvent())
+    val statusBannerEvent: StateFlow<StatusBannerEvent> = _statusBannerEvent.asStateFlow()
+
+    private val _statusBannerMessage = object {
+        var value: String
+            get() = _statusBannerEvent.value.message
+            set(v) {
+                postStatusMessage(v)
+            }
+    }
 
     private val _takjilPreviewFlow = MutableStateFlow<List<TakjilImportPreviewRow>?>(null)
     val takjilPreviewFlow: StateFlow<List<TakjilImportPreviewRow>?> = _takjilPreviewFlow.asStateFlow()
@@ -257,16 +363,22 @@ class JwsRuntimeEngine(
         engineScope.launch(Dispatchers.IO) {
             while (isActive) {
                 delay(15_000L)
-                KtorRemoteServer.refreshCachedLocalIp()
-                val (url, qrUrl) = remoteServer.getRemoteUrlsNonBlocking()
-                val nextRemote = RemoteUiInfo(
-                    remoteServerUrl = url,
-                    remoteQrPairingUrl = qrUrl,
-                    remoteAuthToken = remoteServer.authToken,
-                    deviceCode = deviceCode
-                )
-                if (_remoteUiInfoFlow.value != nextRemote) {
-                    _remoteUiInfoFlow.value = nextRemote
+                try {
+                    KtorRemoteServer.refreshCachedLocalIp()
+                    val (url, qrUrl) = remoteServer.getRemoteUrlsNonBlocking()
+                    val nextRemote = RemoteUiInfo(
+                        remoteServerUrl = url,
+                        remoteQrPairingUrl = qrUrl,
+                        remoteAuthToken = remoteServer.authToken,
+                        deviceCode = deviceCode
+                    )
+                    if (_remoteUiInfoFlow.value != nextRemote) {
+                        _remoteUiInfoFlow.value = nextRemote
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    AppLogger.error("REMOTE", "Gagal refresh IP LAN: ${t.message}")
                 }
             }
         }
@@ -274,45 +386,52 @@ class JwsRuntimeEngine(
         // 1Hz real-time ticker driving StateMachine, Media3 AudioEngine & 8-Channel SwitchController
         engineScope.launch {
             while (isActive) {
-                val snap = computeSnapshot(currentEffectiveNow())
-                publishSnapshot(snap)
+                try {
+                    val snap = computeSnapshot(currentEffectiveNow())
+                    publishSnapshot(snap)
 
-                if (snap.tickResult.state != lastLoggedState) {
-                    AppLogger.info(
-                        "STATE",
-                        "Transisi state -> ${snap.tickResult.state.serialName} (${snap.tickResult.state.displayLabel})"
-                    )
-                    lastLoggedState = snap.tickResult.state
-                }
-
-                // Auto-sync Ramadhan night from Hijri calendar if enabled
-                val ram = snap.settings.ramadhan
-                if (ram.isRamadhan && ram.autoSyncNightFromHijri && snap.hijriDate.month == 9) {
-                    val expectedNight = snap.hijriDate.day.coerceIn(1, 30)
-                    val syncKey = "${snap.hijriDate.year}-9-$expectedNight"
-                    if (ram.currentNight != expectedNight && lastRamadhanAutoSyncDayKey != syncKey) {
-                        lastRamadhanAutoSyncDayKey = syncKey
-                        updateSettings { prev ->
-                            prev.copy(ramadhan = prev.ramadhan.copy(currentNight = expectedNight))
-                        }
-                        AppLogger.info("RAMADHAN", "Malam Ramadhan otomatis disinkronkan ke malam ke-$expectedNight")
+                    if (snap.tickResult.state != lastLoggedState) {
+                        AppLogger.info(
+                            "STATE",
+                            "Transisi state -> ${snap.tickResult.state.serialName} (${snap.tickResult.state.displayLabel})"
+                        )
+                        lastLoggedState = snap.tickResult.state
                     }
-                }
 
-                audioEngine.onTick(
-                    now = snap.now,
-                    settings = snap.settings,
-                    schedule = snap.schedule,
-                    tickResult = snap.tickResult
-                )
-                switchController.evaluateAndDispatch(
-                    now = snap.now,
-                    currentState = snap.tickResult.state,
-                    switchSettings = snap.settings.switchSettings,
-                    schedule = snap.schedule
-                )
-                evaluateScheduledKioskMaintenance(snap)
-                delay(1_000L)
+                    // Auto-sync Ramadhan night from Hijri calendar if enabled
+                    val ram = snap.settings.ramadhan
+                    if (ram.isRamadhan && ram.autoSyncNightFromHijri && snap.hijriDate.month == 9) {
+                        val expectedNight = snap.hijriDate.day.coerceIn(1, 30)
+                        val syncKey = "${snap.hijriDate.year}-9-$expectedNight"
+                        if (ram.currentNight != expectedNight && lastRamadhanAutoSyncDayKey != syncKey) {
+                            lastRamadhanAutoSyncDayKey = syncKey
+                            updateSettings { prev ->
+                                prev.copy(ramadhan = prev.ramadhan.copy(currentNight = expectedNight))
+                            }
+                            AppLogger.info("RAMADHAN", "Malam Ramadhan otomatis disinkronkan ke malam ke-$expectedNight")
+                        }
+                    }
+
+                    audioEngine.onTick(
+                        now = snap.now,
+                        settings = snap.settings,
+                        schedule = snap.schedule,
+                        tickResult = snap.tickResult
+                    )
+                    switchController.evaluateAndDispatch(
+                        now = snap.now,
+                        currentState = snap.tickResult.state,
+                        switchSettings = snap.settings.switchSettings,
+                        schedule = snap.schedule
+                    )
+                    evaluateScheduledKioskMaintenance(snap)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    AppLogger.error("RUNTIME", "Kesalahan pada 1Hz ticker (dipulihkan otomatis): ${t.javaClass.simpleName}: ${t.message}")
+                }
+                val sleepMs = (1_000L - (System.currentTimeMillis() % 1_000L)).coerceIn(50L, 1_000L)
+                delay(sleepMs)
             }
         }
 
@@ -320,7 +439,13 @@ class JwsRuntimeEngine(
         engineScope.launch(Dispatchers.Default) {
             while (isActive) {
                 delay(30_000L)
-                checkAndRecoverMemoryIfNeeded()
+                try {
+                    checkAndRecoverMemoryIfNeeded()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    AppLogger.error("MEMORY", "Watchdog memori error: ${t.message}")
+                }
             }
         }
     }
@@ -401,8 +526,16 @@ class JwsRuntimeEngine(
         }
     }
 
-    fun postStatusMessage(msg: String) {
-        _statusBannerMessage.value = msg
+    fun postStatusMessage(msg: String, kind: StatusBannerKind? = null) {
+        if (msg.isBlank()) return
+        lastExplicitBannerAtMs = System.currentTimeMillis()
+        autoSaveBannerJob?.cancel()
+        emitStatusBannerInternal(msg, kind ?: inferStatusBannerKind(msg))
+    }
+
+    private fun emitStatusBannerInternal(msg: String, kind: StatusBannerKind) {
+        val nextSeq = statusBannerSeq.incrementAndGet()
+        _statusBannerEvent.value = StatusBannerEvent(seq = nextSeq, message = msg, kind = kind)
     }
 
     fun refreshStorageHealth() {
@@ -767,6 +900,9 @@ class JwsRuntimeEngine(
         audioEngine.onTick(snap.now, snap.settings, snap.schedule, snap.tickResult)
     }
 
+    @Volatile
+    private var lastNonZeroVolume: Float = 0.8f
+
     private fun toggleOrSimulate(target: AppState, durationSeconds: Long) {
         val cur = _snapshotFlow.value.tickResult
         if (cur.state == target && cur.isManualOverride) {
@@ -776,7 +912,73 @@ class JwsRuntimeEngine(
         }
     }
 
-    private fun stopAllAndReturnToStandby() {
+    fun toggleQuickAppState(target: AppState, durationSeconds: Long = 300L) {
+        toggleOrSimulate(target, durationSeconds)
+    }
+
+    fun toggleDirectLivePreset(source: String) {
+        val snap = _snapshotFlow.value
+        val curState = snap.tickResult.state
+        val live = snap.settings.live
+        val isAlreadyThisLive = curState == AppState.LIVE &&
+            live.source.equals(source, ignoreCase = true) &&
+            (live.directLiveEnabled || snap.tickResult.isManualOverride)
+        if (isAlreadyThisLive) {
+            stopDirectLive()
+        } else {
+            val videoId = when (source.lowercase()) {
+                "makkah" -> live.makkahVideoId
+                "madinah" -> live.madinahVideoId
+                else -> live.customVideoId
+            }
+            startDirectLive(source.lowercase(), videoId, live.directLiveDurationMinutes.coerceIn(5, 180))
+        }
+    }
+
+    fun toggleCustomAudioLive() {
+        val current = settingsRepository.currentSettings.customAudio
+        if (current.isPlayingLive) {
+            audioEngine.stopPlayback()
+            updateSettings { prev ->
+                prev.copy(customAudio = prev.customAudio.copy(isPlayingLive = false))
+            }
+            postStatusMessage("Audio kustom dihentikan.", StatusBannerKind.INFO)
+            return
+        }
+        val targetFile = current.liveAudioFile.takeIf { it.isNotBlank() }
+            ?: audioEngine.listCustomAudioFiles().firstOrNull()?.let { "jws-assets/audio/custom/${it.name}" }
+            ?: ""
+        if (targetFile.isBlank()) {
+            postStatusMessage("Belum ada file audio kustom di folder audio/custom.", StatusBannerKind.WARNING)
+            return
+        }
+        updateSettings { prev ->
+            prev.copy(
+                customAudio = prev.customAudio.copy(
+                    liveAudioFile = targetFile,
+                    isPlayingLive = true
+                )
+            )
+        }
+        postStatusMessage("Audio kustom diputar: ${targetFile.substringAfterLast('/')}", StatusBannerKind.SUCCESS)
+    }
+
+    fun toggleMuteAudio() {
+        val currentVol = settingsRepository.currentSettings.globalVolume.coerceIn(0f, 1f)
+        if (currentVol > 0.001f) {
+            lastNonZeroVolume = currentVol
+            audioEngine.setActiveVolume(0f)
+            updateSettings { prev -> prev.copy(globalVolume = 0f) }
+            postStatusMessage("Audio JWS dibisukan (Mute).", StatusBannerKind.INFO)
+        } else {
+            val restored = lastNonZeroVolume.coerceIn(0.1f, 1f)
+            audioEngine.setActiveVolume(restored)
+            updateSettings { prev -> prev.copy(globalVolume = restored) }
+            postStatusMessage("Audio JWS aktif (${(restored * 100f).toInt()}%).", StatusBannerKind.SUCCESS)
+        }
+    }
+
+    fun stopAllAndReturnToStandby() {
         audioEngine.stopPlayback()
         updateSettings { prev ->
             if (!prev.customAudio.isPlayingLive && !prev.live.directLiveEnabled) {
@@ -859,11 +1061,14 @@ class JwsRuntimeEngine(
             prev.copy(
                 live = prev.live.copy(
                     enabled = true,
+                    makkahEnabled = if (source == "makkah") true else prev.live.makkahEnabled,
+                    madinahEnabled = if (source == "madinah") true else prev.live.madinahEnabled,
+                    customEnabled = if (source == "custom") true else prev.live.customEnabled,
                     source = source,
                     customVideoId = customId,
                     directLiveEnabled = true,
                     directLiveDurationMinutes = durationMinutes,
-                    directLiveStartEpochMs = System.currentTimeMillis()
+                    directLiveStartEpochMs = currentEffectiveNow().toInstant().toEpochMilli()
                 )
             )
         }
@@ -985,7 +1190,10 @@ class JwsRuntimeEngine(
                 _audioInventoryTick.value += 1
                 refreshStorageHealth()
                 AppLogger.info("AUDIO", "Audio $category/$slotName dihapus")
-                _statusBannerMessage.value = "Audio $category ($slotName) dihapus."
+                postStatusMessage("🗑️ Audio $category ($slotName) berhasil dihapus.", StatusBannerKind.SUCCESS)
+            } else {
+                AppLogger.warn("AUDIO", "Gagal menghapus audio $category/$slotName")
+                postStatusMessage("❌ Gagal menghapus audio $category ($slotName) atau file tidak ditemukan.", StatusBannerKind.ERROR)
             }
         }
     }
@@ -1021,7 +1229,10 @@ class JwsRuntimeEngine(
                 _audioInventoryTick.value += 1
                 refreshStorageHealth()
                 AppLogger.info("AUDIO", "Audio kustom dihapus: $fileName")
-                _statusBannerMessage.value = "Audio kustom '$fileName' dihapus."
+                postStatusMessage("🗑️ Audio kustom '$fileName' berhasil dihapus.", StatusBannerKind.SUCCESS)
+            } else {
+                AppLogger.warn("AUDIO", "Gagal menghapus audio kustom: $fileName")
+                postStatusMessage("❌ Gagal menghapus audio kustom '$fileName' atau file tidak ditemukan.", StatusBannerKind.ERROR)
             }
         }
     }
@@ -1145,11 +1356,35 @@ class JwsRuntimeEngine(
         }
     }
 
-    fun updateSettings(transform: (AppStateSettings) -> AppStateSettings) {
+    fun updateSettings(
+        notifyOnSuccess: Boolean = false,
+        transform: (AppStateSettings) -> AppStateSettings
+    ) {
         engineScope.launch {
-            settingsRepository.updateSettings(transform)
-            publishSnapshot(computeSnapshot(currentEffectiveNow()))
-            refreshStorageHealth()
+            val before = settingsRepository.currentSettings
+            val res = runCatching {
+                val updated = settingsRepository.updateSettings(transform)
+                publishSnapshot(computeSnapshot(currentEffectiveNow()))
+                refreshStorageHealth()
+                updated
+            }
+            res.onFailure { err ->
+                AppLogger.error("SETTINGS", "Gagal menyimpan perubahan: ${err.message}")
+                postStatusMessage("❌ Gagal menyimpan perubahan: ${err.message}", StatusBannerKind.ERROR)
+            }.onSuccess { updated ->
+                if (notifyOnSuccess && updated != before) {
+                    val nowMs = System.currentTimeMillis()
+                    if (nowMs - lastExplicitBannerAtMs > 1_200L) {
+                        autoSaveBannerJob?.cancel()
+                        autoSaveBannerJob = engineScope.launch {
+                            delay(650L)
+                            if (System.currentTimeMillis() - lastExplicitBannerAtMs > 1_200L) {
+                                emitStatusBannerInternal("✅ Perubahan data berhasil disimpan.", StatusBannerKind.SUCCESS)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1512,9 +1747,9 @@ class JwsRuntimeEngine(
                             }
                         }
                         val updatedLive = when (src) {
-                            "makkah" -> prev.live.copy(enabled = true, source = "makkah", makkahVideoId = videoId.ifBlank { prev.live.makkahVideoId })
-                            "madinah" -> prev.live.copy(enabled = true, source = "madinah", madinahVideoId = videoId.ifBlank { prev.live.madinahVideoId })
-                            else -> prev.live.copy(enabled = true, source = "custom", customVideoId = videoId.ifBlank { prev.live.customVideoId })
+                            "makkah" -> prev.live.copy(enabled = true, makkahEnabled = true, source = "makkah", makkahVideoId = videoId.ifBlank { prev.live.makkahVideoId })
+                            "madinah" -> prev.live.copy(enabled = true, madinahEnabled = true, source = "madinah", madinahVideoId = videoId.ifBlank { prev.live.madinahVideoId })
+                            else -> prev.live.copy(enabled = true, customEnabled = true, source = "custom", customVideoId = videoId.ifBlank { prev.live.customVideoId })
                         }
                         prev.copy(live = updatedLive)
                     }
@@ -2533,19 +2768,25 @@ class JwsRuntimeEngine(
                     val khotib = payload.rawStringArg("khotib")
                     val imam = payload.rawStringArg("imam")
                     val bilal = payload.rawStringArg("bilal")
+                    val fullscreenDuration = payload.intArg("fullscreenDuration")?.coerceIn(10, 300)
+                    val standbyDuration = payload.intArg("standbyDuration")?.coerceIn(10, 300)
                     val sholatDuration = payload.intArg("sholatDuration")?.coerceIn(10, 90)
                     val khutbahDuration = payload.intArg("khutbahDuration")?.coerceIn(10, 60)
                     val sholatMessage = payload.rawStringArg("sholatMessage")
                     val khutbahMessage = payload.rawStringArg("khutbahMessage")
+                    val timeSlots = payload.timeSlotsArg("timeSlots")
                     updateSettings { prev ->
                         val f = prev.idulFitri
                         prev.copy(
                             idulFitri = f.copy(
                                 enabled = enabled ?: f.enabled,
+                                fullscreenDuration = fullscreenDuration ?: f.fullscreenDuration,
+                                standbyDuration = standbyDuration ?: f.standbyDuration,
                                 sholatDuration = sholatDuration ?: f.sholatDuration,
                                 khutbahDuration = khutbahDuration ?: f.khutbahDuration,
                                 sholatMessage = sholatMessage ?: f.sholatMessage,
                                 khutbahMessage = khutbahMessage ?: f.khutbahMessage,
+                                timeSlots = timeSlots ?: f.timeSlots,
                                 petugas = f.petugas.copy(khotib = khotib ?: f.petugas.khotib, imam = imam ?: f.petugas.imam, bilal = bilal ?: f.petugas.bilal)
                             )
                         )
@@ -2558,6 +2799,17 @@ class JwsRuntimeEngine(
                     val khotib = payload.rawStringArg("khotib")
                     val imam = payload.rawStringArg("imam")
                     val bilal = payload.rawStringArg("bilal")
+                    val fullscreenDuration = payload.intArg("fullscreenDuration")?.coerceIn(10, 300)
+                    val standbyDuration = payload.intArg("standbyDuration")?.coerceIn(10, 300)
+                    val sholatDuration = payload.intArg("sholatDuration")?.coerceIn(10, 90)
+                    val khutbahDuration = payload.intArg("khutbahDuration")?.coerceIn(10, 60)
+                    val sholatMessage = payload.rawStringArg("sholatMessage")
+                    val khutbahMessage = payload.rawStringArg("khutbahMessage")
+                    val timeSlots = payload.timeSlotsArg("timeSlots")
+
+                    val infoQurbanFullscreenDuration = payload.intArg("infoQurbanFullscreenDuration")?.coerceIn(10, 300)
+                    val infoQurbanStandbyDuration = payload.intArg("infoQurbanStandbyDuration")?.coerceIn(10, 300)
+                    val infoQurbanTimeSlots = payload.timeSlotsArg("infoQurbanTimeSlots")
 
                     // Full CRUD payloads for Tabbed Qurban Groups (max 7 members per group)
                     val createGroup = payload.booleanArg("createGroup") == true
@@ -2586,6 +2838,7 @@ class JwsRuntimeEngine(
 
                     updateSettings { prev ->
                         val a = prev.idulAdha
+                        val q = prev.infoQurban
                         var groups = a.qurbanGroups
                         if (!deleteGroupId.isNullOrBlank()) {
                             groups = id.algaffar.jwstv.domain.model.QurbanGroup.deleteGroup(groups, deleteGroupId)
@@ -2640,10 +2893,22 @@ class JwsRuntimeEngine(
                         prev.copy(
                             idulAdha = a.copy(
                                 enabled = enabled ?: a.enabled,
+                                fullscreenDuration = fullscreenDuration ?: a.fullscreenDuration,
+                                standbyDuration = standbyDuration ?: a.standbyDuration,
+                                sholatDuration = sholatDuration ?: a.sholatDuration,
+                                khutbahDuration = khutbahDuration ?: a.khutbahDuration,
+                                sholatMessage = sholatMessage ?: a.sholatMessage,
+                                khutbahMessage = khutbahMessage ?: a.khutbahMessage,
+                                timeSlots = timeSlots ?: a.timeSlots,
                                 petugas = a.petugas.copy(khotib = khotib ?: a.petugas.khotib, imam = imam ?: a.petugas.imam, bilal = bilal ?: a.petugas.bilal),
                                 qurbanGroups = groups
                             ),
-                            infoQurban = prev.infoQurban.copy(enabled = infoQurbanEnabled ?: prev.infoQurban.enabled)
+                            infoQurban = q.copy(
+                                enabled = infoQurbanEnabled ?: q.enabled,
+                                fullscreenDuration = infoQurbanFullscreenDuration ?: q.fullscreenDuration,
+                                standbyDuration = infoQurbanStandbyDuration ?: q.standbyDuration,
+                                timeSlots = infoQurbanTimeSlots ?: q.timeSlots
+                            )
                         )
                     }
                 }

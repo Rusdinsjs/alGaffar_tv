@@ -202,9 +202,15 @@ object SettingsNavigationModel {
                     icon = Icons.Default.LiveTv
                 ),
                 SettingsSubTabSpec(
-                    id = "liveScreensaver",
-                    label = "Kustom & Screensaver",
-                    subtitle = "Siaran YouTube/HLS kustom & mode malam anti burn-in",
+                    id = "liveCustom",
+                    label = "Live Kustom",
+                    subtitle = "Siaran YouTube & URL HLS (.m3u8) kustom kajian atau acara masjid",
+                    icon = Icons.Default.PlayArrow
+                ),
+                SettingsSubTabSpec(
+                    id = "screensaver",
+                    label = "Screensaver",
+                    subtitle = "Mode malam anti burn-in & jadwal layar hemat daya",
                     icon = Icons.Default.AutoAwesome
                 ),
                 SettingsSubTabSpec(
@@ -261,10 +267,48 @@ object SettingsNavigationModel {
         SettingsFocusZone.DETAIL_SUBTABS ->
             "◀▶ Pilih Sub-Menu  •  ▼ Masuk Form  •  BACK Kembali ke Kategori"
         SettingsFocusZone.DETAIL_CONTENT ->
-            "▲▼ Pindah Opsi  •  ◀▶ Ubah Stepper/Slider  •  OK Pilih/Buka Laci  •  BACK ke Sub-Menu"
+            "▲▼◀▶ Pindah Fokus  •  OK Pilih / Mode Edit Stepper (◀▶)  •  BACK ke Sub-Menu"
         SettingsFocusZone.OVERLAY_DRAWER ->
             "▲▼ Navigasi Laci  •  OK Pilih/Simpan  •  BACK / ESC Tutup Laci"
     }
+
+    enum class StepperKeyIntent {
+        CONFIRM,
+        LEFT,
+        RIGHT,
+        BACK,
+        UP_OR_DOWN,
+        OTHER
+    }
+
+    data class StepperKeyOutcome(
+        val nextEditing: Boolean,
+        val stepDelta: Int,
+        val consumed: Boolean
+    )
+
+    /**
+     * Resolves D-Pad key handling for inline Steppers & Sliders using an explicit
+     * OK-to-Edit gate so Left/Right navigate freely between columns until OK is pressed.
+     */
+    fun resolveStepperKey(isEditing: Boolean, intent: StepperKeyIntent): StepperKeyOutcome =
+        if (!isEditing) {
+            when (intent) {
+                StepperKeyIntent.CONFIRM -> StepperKeyOutcome(nextEditing = true, stepDelta = 0, consumed = true)
+                else -> StepperKeyOutcome(nextEditing = false, stepDelta = 0, consumed = false)
+            }
+        } else {
+            when (intent) {
+                StepperKeyIntent.LEFT -> StepperKeyOutcome(nextEditing = true, stepDelta = -1, consumed = true)
+                StepperKeyIntent.RIGHT -> StepperKeyOutcome(nextEditing = true, stepDelta = +1, consumed = true)
+                StepperKeyIntent.CONFIRM, StepperKeyIntent.BACK ->
+                    StepperKeyOutcome(nextEditing = false, stepDelta = 0, consumed = true)
+                StepperKeyIntent.UP_OR_DOWN ->
+                    StepperKeyOutcome(nextEditing = false, stepDelta = 0, consumed = false)
+                StepperKeyIntent.OTHER ->
+                    StepperKeyOutcome(nextEditing = true, stepDelta = 0, consumed = false)
+            }
+        }
 
     /** Clamped step arithmetic for single-focus Inline Stepper & Horizontal Slider controls. */
     fun computeSteppedInt(

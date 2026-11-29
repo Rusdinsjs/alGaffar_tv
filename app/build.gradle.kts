@@ -45,7 +45,31 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            val allowDebugReleaseSigning = (findProperty("allowDebugReleaseSigning") as? String)
+                ?.equals("true", ignoreCase = true) == true
+            val releaseSigning = signingConfigs.findByName("release")
+            signingConfig = releaseSigning ?: if (allowDebugReleaseSigning) {
+                signingConfigs.getByName("debug")
+            } else {
+                null
+            }
+            if (releaseSigning == null && !allowDebugReleaseSigning) {
+                gradle.taskGraph.whenReady {
+                    val runningReleaseBuild = allTasks.any { task ->
+                        task.name.contains("Release") &&
+                            (task.name.startsWith("assemble") ||
+                                task.name.startsWith("bundle") ||
+                                task.name.startsWith("package"))
+                    }
+                    if (runningReleaseBuild) {
+                        throw GradleException(
+                            "Release build blocked: keystore.properties is missing or incomplete at " +
+                                "${keystorePropsFile.absolutePath}. Configure storeFile/storePassword/keyAlias/keyPassword " +
+                                "for production signing, or pass -PallowDebugReleaseSigning=true explicitly for local testing."
+                        )
+                    }
+                }
+            }
         }
     }
 

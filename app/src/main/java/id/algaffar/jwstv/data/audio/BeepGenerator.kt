@@ -63,7 +63,7 @@ class BeepGenerator {
                     endFreqHz = SIREN_END_FREQ_HZ,
                     sampleRate = sampleRate
                 )
-                playPcmBlocking(pcm, clampedVol)
+                playPcmStreaming(pcm, clampedVol)
             }
         }
     }
@@ -75,6 +75,54 @@ class BeepGenerator {
             runCatching {
                 playPcmBlocking(pcmData, clampedVol, postDelayMs)
             }
+        }
+    }
+
+    private fun playPcmStreaming(pcmData: ShortArray, volume: Float) {
+        val minBuf = AudioTrack.getMinBufferSize(
+            sampleRate,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        ).coerceAtLeast(4096)
+        val bufferBytes = maxOf(minBuf * 2, 16384)
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setBufferSizeInBytes(bufferBytes)
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+
+        if (track.state != AudioTrack.STATE_INITIALIZED) {
+            runCatching { track.release() }
+            return
+        }
+
+        try {
+            track.setVolume(volume.coerceIn(0f, 1f))
+            track.play()
+            var offset = 0
+            val chunkSamples = 4096
+            while (offset < pcmData.size) {
+                val count = minOf(chunkSamples, pcmData.size - offset)
+                val written = track.write(pcmData, offset, count)
+                if (written <= 0) break
+                offset += written
+            }
+            Thread.sleep(60L)
+        } finally {
+            runCatching { track.stop() }
+            runCatching { track.release() }
         }
     }
 
@@ -100,6 +148,11 @@ class BeepGenerator {
             .setTransferMode(AudioTrack.MODE_STATIC)
             .build()
 
+        if (track.state != AudioTrack.STATE_INITIALIZED) {
+            runCatching { track.release() }
+            return
+        }
+
         try {
             track.setVolume(volume.coerceIn(0f, 1f))
             track.write(pcmData, 0, pcmData.size)
@@ -107,10 +160,8 @@ class BeepGenerator {
             // Keep track alive slightly past tone duration so HAL flush does not clip the tail
             Thread.sleep(toneDurationMs + 40L)
         } finally {
-            runCatching {
-                track.stop()
-                track.release()
-            }
+            runCatching { track.stop() }
+            runCatching { track.release() }
         }
 
         if (postDelayMs > 0L) {

@@ -204,14 +204,14 @@ object ThemeEngine {
         JwsThemePalette(
             id = "islamic-marble",
             name = "Islamic Marble",
-            bgPrimary = Color(0xFFFDFBF7),
-            bgSecondary = Color(0xFFF3EFE6),
-            bgCard = Color(0xE6FFFFFF),
-            accent = Color(0xFF0D9488),
-            accentSecondary = Color(0xFFB45309),
-            textPrimary = Color(0xFF1C1917),
-            textSecondary = Color(0xFF57534E),
-            border = Color(0x330D9488),
+            bgPrimary = Color(0xFFF7E29C),
+            bgSecondary = Color(0xFFE4BE5A),
+            bgCard = Color(0xEBFFFBEB),
+            accent = Color(0xFF065F46),
+            accentSecondary = Color(0xFF059669),
+            textPrimary = Color(0xFF14281D),
+            textSecondary = Color(0xFF3F5244),
+            border = Color(0x4D065F46),
             isLight = true
         ),
         JwsThemePalette(

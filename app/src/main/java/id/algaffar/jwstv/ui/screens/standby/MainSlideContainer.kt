@@ -16,6 +16,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -65,6 +66,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -81,12 +83,15 @@ import com.google.zxing.qrcode.QRCodeWriter
 import id.algaffar.jwstv.domain.engine.JwsStateMachine
 import id.algaffar.jwstv.domain.model.AppStateSettings
 import id.algaffar.jwstv.domain.model.BrandSettings
+import id.algaffar.jwstv.domain.model.FloatingOverlayItem
 import id.algaffar.jwstv.domain.model.JumatKeuanganRecord
 import id.algaffar.jwstv.domain.model.JumatPetugasRecord
 import id.algaffar.jwstv.domain.model.MasjidQrSettings
+import id.algaffar.jwstv.domain.model.OverlayRenderArea
 import id.algaffar.jwstv.domain.model.QurbanGroup
 import id.algaffar.jwstv.domain.model.RamadhanSettings
 import id.algaffar.jwstv.domain.model.SlideItem
+import id.algaffar.jwstv.domain.model.SlideshowDisplayArea
 import id.algaffar.jwstv.domain.model.SlideshowGroup
 import id.algaffar.jwstv.domain.model.SlideshowTargetState
 import id.algaffar.jwstv.ui.JwsRuntimeSnapshot
@@ -163,16 +168,36 @@ internal fun parseWelcomeMasjidLines(
     )
 }
 
+data class ActiveSlideshowState(
+    val group: SlideshowGroup,
+    val overlay: FloatingOverlayItem?,
+    val totalGroupDurationMs: Long,
+    val groupTurnKey: String
+)
+
+data class SlideshowSafeAreaInsets(
+    val top: Dp = 0.dp,
+    val topLeft: Dp = top,
+    val topRight: Dp = top,
+    val bottomLeft: Dp = 0.dp,
+    val bottomRight: Dp = 0.dp,
+    val start: Dp = 0.dp,
+    val end: Dp = 0.dp
+) {
+    fun paddingForCorner(position: String): PaddingValues = when (SlideshowGroup.normalizeCornerPosition(position)) {
+        SlideshowGroup.POS_TOP_LEFT -> PaddingValues(top = topLeft, start = start)
+        SlideshowGroup.POS_TOP_RIGHT -> PaddingValues(top = topRight, end = end)
+        SlideshowGroup.POS_BOTTOM_LEFT -> PaddingValues(bottom = bottomLeft, start = start)
+        SlideshowGroup.POS_BOTTOM_RIGHT -> PaddingValues(bottom = bottomRight, end = end)
+        else -> PaddingValues(0.dp)
+    }
+}
+
 /**
- * Reusable Grouped Slideshow Player driving all 6 target states:
- * `MainSlideContainer`, `Slide Fullscreen`, `Jum'at`, `Ramadhan`, `Idul Fitri`, and `Idul Adha`.
- *
- * For each active [SlideshowGroup]:
- * - Plays all enabled slides sequentially using each slide's configured duration.
- * - Displays selected Floating Overlays statically (no running text) with equal duration:
- *   `totalDurationSeconds / activeOverlayCount`.
- * - Positions Floating Overlay at the group's configured corner (`top-left`, `bottom-left`, `top-right`, `bottom-right`).
- * - Shows/hides rotating Card QR Infaq & QR Kas Online on the horizontally opposite corner.
+ * Reusable Grouped Slideshow Player driving all 11 target states:
+ * `standby`, `standby_slideshow`, `tartil`, `tarhim`, `waktu_jumat`, `tarawih`,
+ * `idul_fitri`, `idul_fitri_standby`, `idul_adha`, `idul_adha_standby`,
+ * and `info_qurban`.
  */
 @Composable
 fun GroupedSlideshowPlayer(
@@ -182,7 +207,10 @@ fun GroupedSlideshowPlayer(
     isExpanded: Boolean,
     wrapSystemSlideWithHeader: Boolean = false,
     hideOverlayAndQr: Boolean = false,
+    hiddenCorners: Set<String> = emptySet(),
+    safeAreaInsets: SlideshowSafeAreaInsets = SlideshowSafeAreaInsets(),
     onActiveGroupChanged: ((SlideshowGroup) -> Unit)? = null,
+    onActiveStateChanged: ((ActiveSlideshowState) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     if (groups.isEmpty()) return
@@ -197,23 +225,22 @@ fun GroupedSlideshowPlayer(
 
     val safeGroupIdx = groupIdx.mod(groups.size)
     val activeGroup = groups[safeGroupIdx]
-    val activeSlides = remember(activeGroup, settings.infoQurban.enabled) {
+    val activeSlides = remember(activeGroup, settings.slides, settings.infoQurban.enabled) {
         activeGroup.activeSlidesFor(settings).ifEmpty { SlideItem.defaultSystemSlides() }
     }
     val safeSlideIdx = slideIdx.mod(activeSlides.size)
     val activeSlide = activeSlides[safeSlideIdx]
 
-    val activeOverlays = remember(activeGroup.overlayIds, settings.floatingOverlays) {
-        activeGroup.resolveActiveOverlays(settings.floatingOverlays)
+    val activeExtras = remember(activeGroup, isExpanded) {
+        activeGroup.extrasFor(isFullscreen = isExpanded)
+    }
+    val activeOverlays = remember(activeExtras.overlayIds, settings.floatingOverlays) {
+        activeExtras.resolveActiveOverlays(settings.floatingOverlays)
     }
     val totalGroupDurationMs = remember(activeSlides) {
         activeSlides.sumOf { it.duration.coerceIn(4, 120) }.coerceAtLeast(4) * 1000L
     }
     val groupTurnKey = "${activeGroup.id}_$groupCycleCount"
-
-    LaunchedEffect(activeGroup) {
-        onActiveGroupChanged?.invoke(activeGroup)
-    }
 
     // Drive slide sequence for the active group, then advance to the next group
     LaunchedEffect(groupTurnKey, activeGroup.id, activeSlides, settings.slideConfig.autoPlay, groups.size) {
@@ -243,8 +270,32 @@ fun GroupedSlideshowPlayer(
     }
 
     val currentOverlay = activeOverlays.getOrNull(overlayIdx.coerceIn(0, activeOverlays.lastIndex.coerceAtLeast(0)))
-    val overlayAlignment = cornerAlignmentOf(activeGroup.normalizedOverlayPosition)
-    val qrAlignment = cornerAlignmentOf(activeGroup.qrCardPosition)
+
+    LaunchedEffect(activeGroup) {
+        onActiveGroupChanged?.invoke(activeGroup)
+    }
+    LaunchedEffect(activeGroup, currentOverlay, totalGroupDurationMs, groupTurnKey) {
+        onActiveStateChanged?.invoke(
+            ActiveSlideshowState(
+                group = activeGroup,
+                overlay = currentOverlay,
+                totalGroupDurationMs = totalGroupDurationMs,
+                groupTurnKey = groupTurnKey
+            )
+        )
+    }
+
+    val overlayPosition = activeExtras.normalizedOverlayPosition
+    val qrPosition = activeExtras.resolvedQrCardPosition
+    val shouldRenderOverlayInside = !hideOverlayAndQr &&
+        activeOverlays.isNotEmpty() &&
+        overlayPosition !in hiddenCorners
+    val shouldRenderQrInside = !hideOverlayAndQr &&
+        activeExtras.hasAnyQr &&
+        qrPosition !in hiddenCorners
+
+    val overlayAlignment = cornerAlignmentOf(overlayPosition)
+    val qrAlignment = cornerAlignmentOf(qrPosition)
 
     Box(modifier = modifier) {
         AnimatedContent(
@@ -268,7 +319,7 @@ fun GroupedSlideshowPlayer(
             )
         }
 
-        // Card QR Infaq & QR Kas Online (rotating automatically, positioned opposite left/right of Floating Overlay)
+        // Card QR Infaq & QR Kas Online (configured independently per Area Slideshow vs Fullscreen)
         FloatingRotatingQrCard(
             masjidQr = settings.masjidQr,
             onlineFinance = settings.onlineFinance,
@@ -276,54 +327,43 @@ fun GroupedSlideshowPlayer(
             assetsRootDir = assetsRootDir,
             groupTotalDurationMs = totalGroupDurationMs,
             groupTurnKey = groupTurnKey,
-            visible = activeGroup.showQrCard && !hideOverlayAndQr,
+            visible = shouldRenderQrInside,
             isFullscreen = isExpanded,
-            modifier = Modifier.align(qrAlignment)
+            allowedQrIds = activeExtras.normalizedQrContentIds,
+            modifier = Modifier
+                .align(qrAlignment)
+                .padding(safeAreaInsets.paddingForCorner(qrPosition))
         )
 
-        // Static Floating Overlay (no running text, original accent pill style, positioned at group's chosen corner)
+        // Static Floating Overlay (configured independently per Area Slideshow vs Fullscreen)
         StaticFloatingOverlayBanner(
-            overlay = if (hideOverlayAndQr) null else currentOverlay,
-            position = activeGroup.normalizedOverlayPosition,
+            overlay = if (shouldRenderOverlayInside) currentOverlay else null,
+            position = overlayPosition,
             isFullscreen = isExpanded,
-            modifier = Modifier.align(overlayAlignment)
+            modifier = Modifier
+                .align(overlayAlignment)
+                .padding(safeAreaInsets.paddingForCorner(overlayPosition))
         )
     }
 }
 
 /**
  * Main Slide Showcase Container (occupies the 75% main visual area on `StandbyScreen`).
- * Plays all enabled [SlideshowGroup]s configured for [SlideshowTargetState.MAIN],
- * together with their static Floating Overlays and opposite-side rotating QR Cards.
+ * Plays all enabled [SlideshowGroup]s configured for [targetState] and [SlideshowDisplayArea.SLIDESHOW_BOX].
  */
 @Composable
 fun MainSlideContainer(
     snapshot: JwsRuntimeSnapshot,
     assetsRootDir: File?,
+    targetState: SlideshowTargetState = SlideshowTargetState.STANDBY,
+    onActiveStateChanged: ((ActiveSlideshowState) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalJwsTheme.current
     val settings = snapshot.settings
 
-    val effectiveGroups: List<SlideshowGroup> = remember(settings) {
-        val configured = settings.resolveGroupsForState(SlideshowTargetState.MAIN)
-        if (configured.isNotEmpty()) {
-            configured
-        } else {
-            // Fallback so main container is never blank if user disabled all groups
-            listOf(
-                SlideshowGroup(
-                    id = "fallback-main-group",
-                    name = "Default",
-                    enabled = true,
-                    slides = SlideItem.defaultSystemSlides(),
-                    overlayIds = emptyList(),
-                    overlayPosition = SlideshowGroup.POS_BOTTOM_LEFT,
-                    showQrCard = false,
-                    showInMain = true
-                )
-            )
-        }
+    val effectiveGroups: List<SlideshowGroup> = remember(settings, targetState) {
+        settings.resolveGroupsForState(targetState, SlideshowDisplayArea.SLIDESHOW_BOX)
     }
 
     Box(
@@ -340,6 +380,7 @@ fun MainSlideContainer(
             assetsRootDir = assetsRootDir,
             isExpanded = false,
             wrapSystemSlideWithHeader = false,
+            onActiveStateChanged = onActiveStateChanged,
             modifier = Modifier.fillMaxSize()
         )
     }
@@ -1100,8 +1141,22 @@ fun LocalSlideVideoPlayer(
         }
     }
     DisposableEffect(exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                id.algaffar.jwstv.data.logging.AppLogger.error(
+                    "LocalSlideVideoPlayer",
+                    "Slide video playback error for $videoUri: ${error.errorCodeName} - ${error.message}"
+                )
+            }
+        }
+        exoPlayer.addListener(listener)
         onDispose {
-            exoPlayer.release()
+            runCatching {
+                exoPlayer.removeListener(listener)
+                exoPlayer.stop()
+                exoPlayer.clearMediaItems()
+                exoPlayer.release()
+            }
         }
     }
     AndroidView(
@@ -1111,6 +1166,14 @@ fun LocalSlideVideoPlayer(
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 player = exoPlayer
             }
+        },
+        update = { view ->
+            if (view.player !== exoPlayer) {
+                view.player = exoPlayer
+            }
+        },
+        onRelease = { view ->
+            view.player = null
         },
         modifier = modifier
     )
@@ -1631,19 +1694,24 @@ fun FinanceMetricBox(
     }
 }
 
+private val qrBitmapCache = android.util.LruCache<String, Bitmap>(8)
+
 fun generateQrBitmap(content: String, sizePx: Int): Bitmap? {
+    if (content.isBlank() || sizePx <= 0) return null
+    val cacheKey = "$sizePx|$content"
+    qrBitmapCache.get(cacheKey)?.takeIf { !it.isRecycled }?.let { return it }
     return try {
         val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx)
-        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-        for (x in 0 until sizePx) {
-            for (y in 0 until sizePx) {
-                bmp.setPixel(
-                    x,
-                    y,
-                    if (matrix.get(x, y)) android.graphics.Color.BLACK else android.graphics.Color.WHITE
-                )
+        val pixels = IntArray(sizePx * sizePx)
+        var offset = 0
+        for (y in 0 until sizePx) {
+            for (x in 0 until sizePx) {
+                pixels[offset++] = if (matrix.get(x, y)) android.graphics.Color.BLACK else android.graphics.Color.WHITE
             }
         }
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.RGB_565)
+        bmp.setPixels(pixels, 0, sizePx, 0, 0, sizePx, sizePx)
+        qrBitmapCache.put(cacheKey, bmp)
         bmp
     } catch (_: Exception) {
         null

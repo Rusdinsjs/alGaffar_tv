@@ -112,20 +112,20 @@ class JwsStateMachine(
             }
         }
 
-        // 2. Priority: Holiday Modes (Idul Fitri, Idul Adha, Info Qurban)
+        // 2. Priority: Holiday Modes (Idul Fitri, Idul Adha)
         evaluateHolidayTransitions(zonedNow, settings)?.let { return it }
 
         // 3. Priority: 5-Time Prayer Cycle, Friday (Jum'at), Ramadhan (Tarawih) & Past-Prayer Recovery
         evaluatePrayerCycleAndRecovery(zonedNow, settings, schedule, audioDurations)?.let { return it }
 
-        // 4. Priority: Scheduled Special Modes (CCTV, YouTube Live, Night ScreenSaver)
+        // 4. Priority: Scheduled Special Modes (YouTube Live, Night ScreenSaver, Info Qurban)
         evaluateScheduledSpecialModes(zonedNow, settings, schedule)?.let { return it }
 
         // 5. Fallback: Idle Alternation (`STANDBY` <-> `STANDBY_SLIDESHOW`)
         return evaluateIdleStandby(zonedNow, settings)
     }
 
-    // ==================== 2. HOLIDAY & QURBAN TRANSITIONS ====================
+    // ==================== 2. HOLIDAY TRANSITIONS ====================
 
     private fun evaluateHolidayTransitions(
         now: ZonedDateTime,
@@ -226,25 +226,6 @@ class JwsStateMachine(
             }
         }
 
-        // 2C. Info Qurban
-        if (settings.infoQurban.enabled) {
-            val qurban = settings.infoQurban
-            for (slot in qurban.timeSlots.filter { it.enabled }) {
-                val window = resolveTimeSlotWindow(now, slot) ?: continue
-                val (start, end) = window
-                if (!now.isBefore(start) && now.isBefore(end)) {
-                    return computeAlternatingHolidayState(
-                        now = now,
-                        slotStart = start,
-                        fullscreenState = AppState.INFO_QURBAN,
-                        standbyState = AppState.INFO_QURBAN_STANDBY,
-                        fullscreenSec = qurban.fullscreenDuration.toLong().coerceAtLeast(5L),
-                        standbySec = qurban.standbyDuration.toLong().coerceAtLeast(5L)
-                    )
-                }
-            }
-        }
-
         return null
     }
 
@@ -298,7 +279,7 @@ class JwsStateMachine(
 
         // Add yesterday's Isha first so late-night Tarawih crossing 00:00 recovers cleanly
         val yesterdayDate = schedule.date.minusDays(1)
-        val yesterdayTimes = prayerTimeCalculator.computeEightTimesForDate(
+        val yesterdayTimes = prayerTimeCalculator.getEightTimesForDate(
             yesterdayDate,
             schedule.zoneId,
             settings.prayerSettings
@@ -598,28 +579,50 @@ class JwsStateMachine(
             }
         }
 
-        // 4B. Scheduled YouTube Live
+        // 4B. Scheduled YouTube Live (including post-Isha streams crossing 00:00)
         if (settings.live.enabled) {
             for (trigger in settings.live.schedules.filter { it.enabled }) {
                 val prayerId = PrayerId.fromId(trigger.prayerId) ?: continue
                 if (!prayerId.isFiveTimeFardhu) continue
-                val refTime = resolveTriggerReferenceTime(prayerId, trigger.referencePoint, settings, schedule)
-                val startTime = refTime.plusMinutes(trigger.startOffsetMinutes.toLong())
-                val durationSec = trigger.durationMinutes.toLong().coerceAtLeast(1L) * 60L
-                val endTime = startTime.plusSeconds(durationSec)
-
-                if (!now.isBefore(startTime) && now.isBefore(endTime)) {
-                    val rem = ChronoUnit.SECONDS.between(now, endTime)
-                    return StateMachineTickResult(
-                        state = AppState.LIVE,
-                        activePrayerId = prayerId,
-                        countdownSeconds = rem,
-                        totalStageSeconds = durationSec,
-                        secondsUntilAdzan = null,
-                        shouldTriggerBeep = false,
-                        shouldFadeOutAudio = false,
-                        isNoSunnahWarningActive = false
+                val refCandidates = mutableListOf(
+                    resolveTriggerReferenceTime(prayerId, trigger.referencePoint, settings, schedule)
+                )
+                if (prayerId == PrayerId.ISHA) {
+                    val yesterdayTimes = prayerTimeCalculator.getEightTimesForDate(
+                        schedule.date.minusDays(1),
+                        schedule.zoneId,
+                        settings.prayerSettings
                     )
+                    yesterdayTimes[PrayerId.ISHA]?.let { yesterdayIsha ->
+                        refCandidates.add(
+                            0,
+                            resolveTriggerReferenceTimeForAdzan(
+                                prayerId = prayerId,
+                                adzanTime = yesterdayIsha,
+                                referencePoint = trigger.referencePoint,
+                                settings = settings
+                            )
+                        )
+                    }
+                }
+                val durationSec = trigger.durationMinutes.toLong().coerceAtLeast(1L) * 60L
+                for (refTime in refCandidates) {
+                    val startTime = refTime.plusMinutes(trigger.startOffsetMinutes.toLong())
+                    val endTime = startTime.plusSeconds(durationSec)
+
+                    if (!now.isBefore(startTime) && now.isBefore(endTime)) {
+                        val rem = ChronoUnit.SECONDS.between(now, endTime)
+                        return StateMachineTickResult(
+                            state = AppState.LIVE,
+                            activePrayerId = prayerId,
+                            countdownSeconds = rem,
+                            totalStageSeconds = durationSec,
+                            secondsUntilAdzan = null,
+                            shouldTriggerBeep = false,
+                            shouldFadeOutAudio = false,
+                            isNoSunnahWarningActive = false
+                        )
+                    }
                 }
             }
         }
@@ -651,6 +654,25 @@ class JwsStateMachine(
             }
         }
 
+        // 4D. Scheduled Info Qurban (alternates INFO_QURBAN <-> STANDBY outside 5-time prayers)
+        if (settings.infoQurban.enabled) {
+            val qurban = settings.infoQurban
+            for (slot in qurban.timeSlots.filter { it.enabled }) {
+                val window = resolveTimeSlotWindow(now, slot) ?: continue
+                val (start, end) = window
+                if (!now.isBefore(start) && now.isBefore(end)) {
+                    return computeAlternatingHolidayState(
+                        now = now,
+                        slotStart = start,
+                        fullscreenState = AppState.INFO_QURBAN,
+                        standbyState = AppState.STANDBY,
+                        fullscreenSec = qurban.fullscreenDuration.toLong().coerceAtLeast(5L),
+                        standbySec = qurban.standbyDuration.toLong().coerceAtLeast(5L)
+                    )
+                }
+            }
+        }
+
         return null
     }
 
@@ -659,8 +681,19 @@ class JwsStateMachine(
         referencePoint: String,
         settings: AppStateSettings,
         schedule: DailyPrayerSchedule
+    ): ZonedDateTime = resolveTriggerReferenceTimeForAdzan(
+        prayerId = prayerId,
+        adzanTime = schedule.timeFor(prayerId),
+        referencePoint = referencePoint,
+        settings = settings
+    )
+
+    private fun resolveTriggerReferenceTimeForAdzan(
+        prayerId: PrayerId,
+        adzanTime: ZonedDateTime,
+        referencePoint: String,
+        settings: AppStateSettings
     ): ZonedDateTime {
-        val adzanTime = schedule.timeFor(prayerId)
         val stageConfig = settings.prayers.forPrayer(prayerId)
         return if (referencePoint.equals("sholat", ignoreCase = true)) {
             val totalAfterAdzanMin = stageConfig.adzanDuration +
@@ -681,13 +714,11 @@ class JwsStateMachine(
     ): StateMachineTickResult {
         val slideshowSettings = settings.standbySlideshow
         val fullscreenGroups = settings.resolveGroupsForState(
-            id.algaffar.jwstv.domain.model.SlideshowTargetState.FULLSCREEN
+            id.algaffar.jwstv.domain.model.SlideshowTargetState.STANDBY_SLIDESHOW,
+            id.algaffar.jwstv.domain.model.SlideshowDisplayArea.FULLSCREEN
         )
-        val singleCycleSec = if (fullscreenGroups.isNotEmpty()) {
-            fullscreenGroups.sumOf { it.totalDurationSeconds.toLong().coerceAtLeast(4L) }
-        } else {
-            val legacySlides = settings.slides.filter { it.enabled && it.showInSlideshow }
-            legacySlides.sumOf { it.duration.toLong().coerceAtLeast(3L) }
+        val singleCycleSec = fullscreenGroups.sumOf {
+            it.totalDurationSecondsFor(settings).toLong().coerceAtLeast(4L)
         }
 
         if (slideshowSettings.enabled && singleCycleSec > 0L) {
@@ -745,13 +776,15 @@ class JwsStateMachine(
         val endLocal = parseLocalTimeOrNull(slot.endTime) ?: return null
         val today = now.toLocalDate()
         val zone = now.zone
-        val start = ZonedDateTime.of(today, startLocal, zone)
-        val end = if (endLocal.isAfter(startLocal)) {
-            ZonedDateTime.of(today, endLocal, zone)
-        } else {
-            ZonedDateTime.of(today.plusDays(1), endLocal, zone)
+        if (endLocal.isAfter(startLocal)) {
+            return ZonedDateTime.of(today, startLocal, zone) to ZonedDateTime.of(today, endLocal, zone)
         }
-        return start to end
+        // Overnight window (e.g. 22:00 -> 04:00): after 00:00 and before endLocal, window started yesterday
+        return if (now.toLocalTime().isBefore(endLocal)) {
+            ZonedDateTime.of(today.minusDays(1), startLocal, zone) to ZonedDateTime.of(today, endLocal, zone)
+        } else {
+            ZonedDateTime.of(today, startLocal, zone) to ZonedDateTime.of(today.plusDays(1), endLocal, zone)
+        }
     }
 
     private fun parseLocalTimeOrNull(hhMm: String): LocalTime? {
