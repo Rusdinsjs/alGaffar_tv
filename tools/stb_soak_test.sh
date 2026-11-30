@@ -85,7 +85,7 @@ while [[ "$(date +%s)" -lt "$END_EPOCH" ]]; do
     PREV_PID="$PID"
 
     MEMINFO="$("${ADB_CMD[@]}" shell dumpsys meminfo "$PKG" 2>/dev/null | tr -d '\r')"
-    TOTAL_KB="$(echo "$MEMINFO" | awk '/TOTAL PSS:/ {print $3; exit}')"
+    TOTAL_KB="$(echo "$MEMINFO" | awk '/TOTAL PSS:/ {print $3; exit} /^[[:space:]]*TOTAL:/ {print $2; exit}')"
     JAVA_KB="$(echo "$MEMINFO" | awk '/Java Heap:/ {print $3; exit}')"
     NATIVE_KB="$(echo "$MEMINFO" | awk '/Native Heap:/ {print $3; exit}')"
     GFX_KB="$(echo "$MEMINFO" | awk '/Graphics:/ {print $2; exit}')"

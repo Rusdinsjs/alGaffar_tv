@@ -165,4 +165,31 @@ class SecurityAndIntegritySprint2Test {
         assertEquals(2, summary.recentTransactions.size)
         assertEquals("Infaq Jumat, Kotak \"Utama\"", summary.recentTransactions.last().description)
     }
+
+    @Test
+    fun `SwitchController preserves manual relay toggle across 1Hz ticks until toggled off or schedule changes`() {
+        val controller = SwitchController(context = null)
+
+        // Normal idle tick: automation desires OFF
+        assertTrue(controller.shouldAutoDispatchPin(pin = 1, shouldBeOn = false))
+
+        // User manually turns Pin 1 ON (test button)
+        controller.recordManualPinOverride(pin = 1, turnOn = true)
+        assertEquals(true, controller.pinStateFlow.value[1])
+
+        // Subsequent 1Hz ticks still desiring OFF must NOT turn Pin 1 back OFF!
+        assertFalse(controller.shouldAutoDispatchPin(pin = 1, shouldBeOn = false))
+        assertFalse(controller.shouldAutoDispatchPin(pin = 1, shouldBeOn = false))
+
+        // When user clicks again to turn Pin 1 OFF, override clears cleanly
+        controller.recordManualPinOverride(pin = 1, turnOn = false)
+        assertEquals(false, controller.pinStateFlow.value[1])
+        assertTrue(controller.shouldAutoDispatchPin(pin = 1, shouldBeOn = false))
+
+        // If user turns Pin 1 ON and forgets, when prayer schedule transitions OFF -> ON, automation resumes
+        controller.recordManualPinOverride(pin = 1, turnOn = true)
+        assertFalse(controller.shouldAutoDispatchPin(pin = 1, shouldBeOn = false))
+        assertTrue(controller.shouldAutoDispatchPin(pin = 1, shouldBeOn = true))
+        assertTrue(controller.shouldAutoDispatchPin(pin = 1, shouldBeOn = false))
+    }
 }

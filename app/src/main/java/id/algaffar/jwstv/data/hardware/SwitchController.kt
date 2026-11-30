@@ -45,6 +45,8 @@ class SwitchController(
     private val httpClient: OkHttpClient = id.algaffar.jwstv.SharedHttpClient.relayClient
 ) {
     private val activePinStates = ConcurrentHashMap<Int, Boolean>()
+    private val manualOverrides = ConcurrentHashMap<Int, Boolean>()
+    private val lastAutoDesiredStates = ConcurrentHashMap<Int, Boolean>()
     private val _pinStateFlow = MutableStateFlow<Map<Int, Boolean>>(emptyMap())
     val pinStateFlow: StateFlow<Map<Int, Boolean>> = _pinStateFlow.asStateFlow()
 
@@ -228,6 +230,7 @@ class SwitchController(
         }
 
         for ((pin, shouldBeOn) in desired) {
+            if (!shouldAutoDispatchPin(pin, shouldBeOn)) continue
             val previous = activePinStates[pin]
             if (previous != shouldBeOn) {
                 val res = sendHardwareCommand(
@@ -250,7 +253,35 @@ class SwitchController(
     }
 
     /**
+     * Updates the latest automated desire for [pin] and returns `false` while a manual toggle
+     * override is active and the automated schedule has not transitioned.
+     * When the automated schedule transitions (e.g. OFF -> ON at prayer time), the manual override
+     * is automatically cleared so scheduled automation resumes seamlessly.
+     */
+    internal fun shouldAutoDispatchPin(pin: Int, shouldBeOn: Boolean): Boolean {
+        val prevAutoDesired = lastAutoDesiredStates.put(pin, shouldBeOn)
+        if (manualOverrides.containsKey(pin)) {
+            if (prevAutoDesired == null || prevAutoDesired == shouldBeOn) {
+                return false
+            }
+            manualOverrides.remove(pin)
+        }
+        return true
+    }
+
+    internal fun recordManualPinOverride(pin: Int, turnOn: Boolean) {
+        activePinStates[pin] = turnOn
+        if (lastAutoDesiredStates[pin] == turnOn) {
+            manualOverrides.remove(pin)
+        } else {
+            manualOverrides[pin] = turnOn
+        }
+        _pinStateFlow.value = activePinStates.toMap()
+    }
+
+    /**
      * Manually toggles a specific relay pin (1..maxRelayPins) and dispatches the command to WiFi or USB hardware.
+     * The pin remains in the toggled state until clicked again or until the next automated schedule transition.
      */
     suspend fun setManualPinState(
         pin: Int,
@@ -263,8 +294,7 @@ class SwitchController(
         }
         val res = sendHardwareCommand(pin = pin, turnOn = turnOn, settings = settings)
         if (res.isSuccess) {
-            activePinStates[pin] = turnOn
-            _pinStateFlow.value = activePinStates.toMap()
+            recordManualPinOverride(pin, turnOn)
             lastDispatchFailureAtMs = 0L
         }
         return res
