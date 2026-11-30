@@ -471,8 +471,9 @@ fun AudioSholatSettingsTab(
 ) {
     val palette = LocalJwsTheme.current
     val confirmDelete = rememberDeleteConfirm(actions)
-    var selectedSlot by remember { mutableStateOf("fajr") }
+    var selectedSlot by remember { mutableStateOf("default") }
     val prayerSlots = listOf(
+        "default" to "Default",
         "fajr" to "Subuh",
         "dhuhr" to "Dzuhur",
         "asr" to "Ashar",
@@ -542,17 +543,26 @@ fun AudioSholatSettingsTab(
             ) {
                 categories.forEach { (catId, catLabel) ->
                     val slotInfo by androidx.compose.runtime.produceState(
-                        initialValue = false to "",
+                        initialValue = Triple(false, "", ""),
                         key1 = catId,
                         key2 = selectedSlot,
                         key3 = tick
                     ) {
                         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            actions.onFindPrayerAudioSlot(catId, selectedSlot)
+                            val (ownExists, ownDur) = actions.onFindPrayerAudioSlot(catId, selectedSlot)
+                            val fallbackDur = if (!ownExists && selectedSlot != "default") {
+                                val (defExists, defDur) = actions.onFindPrayerAudioSlot(catId, "default")
+                                if (defExists) defDur else ""
+                            } else {
+                                ""
+                            }
+                            Triple(ownExists, ownDur, fallbackDur)
                         }
                     }
-                    val (exists, duration) = slotInfo
-                    val isPlaying = actions.previewingAudioKey == "$catId:$selectedSlot"
+                    val (exists, duration, fallbackDuration) = slotInfo
+                    val hasDefaultFallback = !exists && fallbackDuration.isNotEmpty()
+                    val effectivePreviewSlot = if (exists) selectedSlot else "default"
+                    val isPlaying = actions.previewingAudioKey == "$catId:$effectivePreviewSlot"
 
                     Column(
                         modifier = Modifier
@@ -561,7 +571,11 @@ fun AudioSholatSettingsTab(
                             .background(palette.bgPrimary.copy(alpha = 0.85f))
                             .border(
                                 1.5.dp,
-                                if (exists) Color(0xFF10B981).copy(alpha = 0.55f) else palette.border,
+                                when {
+                                    exists -> Color(0xFF10B981).copy(alpha = 0.55f)
+                                    hasDefaultFallback -> Color(0xFF38BDF8).copy(alpha = 0.45f)
+                                    else -> palette.border
+                                },
                                 RoundedCornerShape(16.dp)
                             )
                             .padding(16.dp),
@@ -576,12 +590,26 @@ fun AudioSholatSettingsTab(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
-                                    .background(if (exists) Color(0xFF10B981).copy(alpha = 0.2f) else Color(0xFFF59E0B).copy(alpha = 0.2f))
+                                    .background(
+                                        when {
+                                            exists -> Color(0xFF10B981).copy(alpha = 0.2f)
+                                            hasDefaultFallback -> Color(0xFF38BDF8).copy(alpha = 0.18f)
+                                            else -> Color(0xFFF59E0B).copy(alpha = 0.2f)
+                                        }
+                                    )
                                     .padding(horizontal = 10.dp, vertical = 3.dp)
                             ) {
                                 Text(
-                                    text = if (exists) "READY ($duration)" else "KOSONG",
-                                    color = if (exists) Color(0xFF34D399) else Color(0xFFFBBF24),
+                                    text = when {
+                                        exists -> "READY ($duration)"
+                                        hasDefaultFallback -> "DEFAULT ($fallbackDuration)"
+                                        else -> "KOSONG"
+                                    },
+                                    color = when {
+                                        exists -> Color(0xFF34D399)
+                                        hasDefaultFallback -> Color(0xFF38BDF8)
+                                        else -> Color(0xFFFBBF24)
+                                    },
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Black
                                 )
@@ -591,7 +619,7 @@ fun AudioSholatSettingsTab(
                         HybridButton(
                             label = if (exists) "Ganti Audio (Memori / USB)" else "Pilih Audio (Memori / USB)",
                             icon = Icons.Default.Upload,
-                            isPrimary = !exists,
+                            isPrimary = !exists && !hasDefaultFallback,
                             onClick = { actions.onPickPrayerAudio(catId, selectedSlot) },
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -601,8 +629,8 @@ fun AudioSholatSettingsTab(
                                 label = if (isPlaying) "STOP" else "PLAY",
                                 icon = if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
                                 isPrimary = isPlaying,
-                                enabled = exists,
-                                onClick = { actions.onTogglePreviewPrayerAudio(catId, selectedSlot) },
+                                enabled = exists || hasDefaultFallback,
+                                onClick = { actions.onTogglePreviewPrayerAudio(catId, effectivePreviewSlot) },
                                 modifier = Modifier.weight(1f)
                             )
                             HybridButton(
