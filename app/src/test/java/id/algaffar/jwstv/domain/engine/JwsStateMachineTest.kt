@@ -7,7 +7,6 @@ import id.algaffar.jwstv.domain.model.AppState
 import id.algaffar.jwstv.domain.model.AppStateSettings
 import id.algaffar.jwstv.domain.model.IdulAdhaSettings
 import id.algaffar.jwstv.domain.model.IdulFitriSettings
-import id.algaffar.jwstv.domain.model.InfoQurbanSettings
 import id.algaffar.jwstv.domain.model.JumatPetugasRecord
 import id.algaffar.jwstv.domain.model.LiveSettings
 import id.algaffar.jwstv.domain.model.MediaDisplaySettings
@@ -202,19 +201,25 @@ class JwsStateMachineTest {
             idulFitri = IdulFitriSettings(
                 enabled = true,
                 timeSlots = listOf(TimeSlot(id = "1", startTime = "06:00", endTime = "07:00", enabled = true)),
-                fullscreenDuration = 30,
-                standbyDuration = 30,
+                standbyDurationMinutes = 1,
+                repeatCount = 1,
                 sholatDuration = 45,
                 khutbahDuration = 30
             )
         )
+        // Default system slides = 15s + 20s = 35s per cycle; standby = 60s -> 95s total cycle
+        // At 06:00:10 (elapsed = 10s < 60s) -> IDUL_FITRI_STANDBY
         val at0600 = ZonedDateTime.of(2026, 3, 20, 6, 0, 10, 0, makassarZone)
-        val tickFitri = stateMachine.evaluateTick(at0600, settings)
-        assertEquals(AppState.IDUL_FITRI, tickFitri.state)
-
-        val at0600_40 = ZonedDateTime.of(2026, 3, 20, 6, 0, 40, 0, makassarZone)
-        val tickFitriStandby = stateMachine.evaluateTick(at0600_40, settings)
+        val tickFitriStandby = stateMachine.evaluateTick(at0600, settings)
         assertEquals(AppState.IDUL_FITRI_STANDBY, tickFitriStandby.state)
+        assertEquals(60L, tickFitriStandby.totalStageSeconds)
+
+        // At 06:01:10 (elapsed = 70s, 60 <= 70 < 95) -> IDUL_FITRI fullscreen
+        val at0601_10 = ZonedDateTime.of(2026, 3, 20, 6, 1, 10, 0, makassarZone)
+        val tickFitri = stateMachine.evaluateTick(at0601_10, settings)
+        assertEquals(AppState.IDUL_FITRI, tickFitri.state)
+        assertEquals(35L, tickFitri.totalStageSeconds)
+        assertEquals(25L, tickFitri.countdownSeconds)
 
         // Right after 07:00 -> SHOLAT_IDUL_FITRI (for 45m)
         val at0710 = ZonedDateTime.of(2026, 3, 20, 7, 10, 0, 0, makassarZone)
@@ -228,55 +233,34 @@ class JwsStateMachineTest {
     }
 
     @Test
-    fun `Idul Adha timeSlot alternates IDUL_ADHA and IDUL_ADHA_STANDBY then transitions to Sholat and Khutbah Idul Adha`() {
+    fun `Idul Adha timeSlot alternates IDUL_ADHA_STANDBY and IDUL_ADHA by minutes and repeatCount then transitions to Sholat and Khutbah Idul Adha`() {
         val settings = AppStateSettings(
             idulAdha = IdulAdhaSettings(
                 enabled = true,
                 timeSlots = listOf(TimeSlot(id = "1", startTime = "06:00", endTime = "07:00", enabled = true)),
-                fullscreenDuration = 25,
-                standbyDuration = 35,
+                standbyDurationMinutes = 2,
+                repeatCount = 2,
                 sholatDuration = 40,
                 khutbahDuration = 20
             )
         )
+        // Default system slides = 35s * 2 repeats = 70s fullscreen; standby = 120s -> 190s total cycle
         val at0600_10 = ZonedDateTime.of(2026, 5, 27, 6, 0, 10, 0, makassarZone)
-        assertEquals(AppState.IDUL_ADHA, stateMachine.evaluateTick(at0600_10, settings).state)
+        val tickStandby = stateMachine.evaluateTick(at0600_10, settings)
+        assertEquals(AppState.IDUL_ADHA_STANDBY, tickStandby.state)
+        assertEquals(120L, tickStandby.totalStageSeconds)
 
-        val at0600_30 = ZonedDateTime.of(2026, 5, 27, 6, 0, 30, 0, makassarZone)
-        assertEquals(AppState.IDUL_ADHA_STANDBY, stateMachine.evaluateTick(at0600_30, settings).state)
+        val at0602_10 = ZonedDateTime.of(2026, 5, 27, 6, 2, 10, 0, makassarZone)
+        val tickFullscreen = stateMachine.evaluateTick(at0602_10, settings)
+        assertEquals(AppState.IDUL_ADHA, tickFullscreen.state)
+        assertEquals(70L, tickFullscreen.totalStageSeconds)
+        assertEquals(60L, tickFullscreen.countdownSeconds)
 
         val at0715 = ZonedDateTime.of(2026, 5, 27, 7, 15, 0, 0, makassarZone)
         assertEquals(AppState.SHOLAT_IDUL_ADHA, stateMachine.evaluateTick(at0715, settings).state)
 
         val at0745 = ZonedDateTime.of(2026, 5, 27, 7, 45, 0, 0, makassarZone)
         assertEquals(AppState.KHUTBAH_IDUL_ADHA, stateMachine.evaluateTick(at0745, settings).state)
-    }
-
-    @Test
-    fun `Info Qurban alternates INFO_QURBAN and STANDBY within slot and yields to 5-time prayers`() {
-        val settings = AppStateSettings(
-            infoQurban = InfoQurbanSettings(
-                enabled = true,
-                timeSlots = listOf(TimeSlot(id = "1", startTime = "08:00", endTime = "14:00", enabled = true)),
-                fullscreenDuration = 20,
-                standbyDuration = 40
-            )
-        )
-        // Daytime idle inside Info Qurban slot: 08:00:05 -> INFO_QURBAN, 08:00:30 -> STANDBY
-        val at0800_05 = ZonedDateTime.of(2026, 5, 20, 8, 0, 5, 0, makassarZone)
-        val schedule = prayerCalculator.calculateSchedule(at0800_05, settings.prayerSettings)
-        assertEquals(AppState.INFO_QURBAN, stateMachine.evaluateTick(at0800_05, settings, schedule).state)
-
-        val at0800_30 = ZonedDateTime.of(2026, 5, 20, 8, 0, 30, 0, makassarZone)
-        assertEquals(AppState.STANDBY, stateMachine.evaluateTick(at0800_30, settings, schedule).state)
-
-        // During Dhuhr Adzan inside the same 08:00-14:00 slot -> 5-time prayer takes priority over Info Qurban
-        val dhuhrAdzan = schedule.timeFor(PrayerId.DHUHR).plusSeconds(15)
-        assertEquals(AppState.ADZAN, stateMachine.evaluateTick(dhuhrAdzan, settings, schedule).state)
-
-        // After 14:00 slot ends -> normal STANDBY (never enters Sholat/Khutbah Ied)
-        val at1405 = ZonedDateTime.of(2026, 5, 20, 14, 5, 0, 0, makassarZone)
-        assertEquals(AppState.STANDBY, stateMachine.evaluateTick(at1405, settings, schedule).state)
     }
 
     @Test
@@ -395,21 +379,21 @@ class JwsStateMachineTest {
             idulFitri = IdulFitriSettings(
                 enabled = true,
                 timeSlots = listOf(TimeSlot(id = "takbiran", startTime = "22:00", endTime = "04:00", enabled = true)),
-                fullscreenDuration = 30,
-                standbyDuration = 30,
+                standbyDurationMinutes = 1,
+                repeatCount = 1,
                 sholatDuration = 45,
                 khutbahDuration = 30
             )
         )
-        // Before midnight at 23:00:10 -> active (IDUL_FITRI)
+        // Before midnight at 23:00:10 -> elapsed = 3610s, 3610 % 95 = 0 < 60 -> IDUL_FITRI_STANDBY
         val at2300 = ZonedDateTime.of(2026, 3, 19, 23, 0, 10, 0, makassarZone)
-        assertEquals(AppState.IDUL_FITRI, stateMachine.evaluateTick(at2300, settings).state)
+        assertEquals(AppState.IDUL_FITRI_STANDBY, stateMachine.evaluateTick(at2300, settings).state)
 
-        // After midnight at 01:30:10 -> must still be active (IDUL_FITRI), not dropped to STANDBY
+        // After midnight at 01:30:10 -> elapsed = 12610s, 12610 % 95 = 70 >= 60 -> IDUL_FITRI fullscreen
         val at0130 = ZonedDateTime.of(2026, 3, 20, 1, 30, 10, 0, makassarZone)
         assertEquals(AppState.IDUL_FITRI, stateMachine.evaluateTick(at0130, settings).state)
 
-        // At 01:30:40 -> alternates to IDUL_FITRI_STANDBY
+        // At 01:30:40 -> elapsed = 12640s, 12640 % 95 = 5 < 60 -> alternates to IDUL_FITRI_STANDBY
         val at0130_40 = ZonedDateTime.of(2026, 3, 20, 1, 30, 40, 0, makassarZone)
         assertEquals(AppState.IDUL_FITRI_STANDBY, stateMachine.evaluateTick(at0130_40, settings).state)
     }

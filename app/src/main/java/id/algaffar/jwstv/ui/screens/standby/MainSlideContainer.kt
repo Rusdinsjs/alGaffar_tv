@@ -94,6 +94,8 @@ import id.algaffar.jwstv.domain.model.SlideItem
 import id.algaffar.jwstv.domain.model.SlideshowDisplayArea
 import id.algaffar.jwstv.domain.model.SlideshowGroup
 import id.algaffar.jwstv.domain.model.SlideshowTargetState
+import id.algaffar.jwstv.domain.model.StateSlideshowConfig
+import id.algaffar.jwstv.domain.model.HudWidgetType
 import id.algaffar.jwstv.ui.JwsRuntimeSnapshot
 import id.algaffar.jwstv.ui.components.clock.BigAnalogClock
 import id.algaffar.jwstv.ui.screens.fullscreen.EidPetugasSlideView
@@ -194,10 +196,113 @@ data class SlideshowSafeAreaInsets(
 }
 
 /**
- * Reusable Grouped Slideshow Player driving all 11 target states:
+ * Unified State-based Slideshow Player for all Standby and Fullscreen slideshow modes.
+ * Cycles through the multi-selected [slides] for [stateConfig] and renders the modular
+ * 9-widget [StateHudOverlay] with 4-corner priority collision avoidance.
+ */
+@Composable
+fun StateSlideshowPlayer(
+    stateConfig: StateSlideshowConfig,
+    slides: List<SlideItem>,
+    snapshot: JwsRuntimeSnapshot,
+    assetsRootDir: File?,
+    isExpanded: Boolean,
+    wrapSystemSlideWithHeader: Boolean = false,
+    renderHudOverlay: Boolean = true,
+    forceShowNextPrayer: Boolean = false,
+    isTartilOrTarhim: Boolean = false,
+    isTarhim: Boolean = false,
+    isLogoMenuOpen: Boolean = false,
+    onLogoClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val activeSlides = remember(slides) {
+        slides.ifEmpty { SlideItem.defaultSystemSlides() }
+    }
+    val settings = snapshot.settings
+    val isPerformanceMode = LocalPerformanceMode.current
+
+    var slideIdx by remember(stateConfig.stateKey, activeSlides.size) { mutableIntStateOf(0) }
+    var cycleCount by remember(stateConfig.stateKey) { mutableIntStateOf(0) }
+    var overlayIdx by remember(stateConfig.stateKey) { mutableIntStateOf(0) }
+
+    val safeSlideIdx = slideIdx.mod(activeSlides.size)
+    val activeSlide = activeSlides[safeSlideIdx]
+
+    val activeOverlays = remember(stateConfig.overlayIds, settings.floatingOverlays) {
+        stateConfig.resolveActiveOverlays(settings.floatingOverlays)
+    }
+    val totalDurationMs = remember(activeSlides) {
+        activeSlides.sumOf { it.duration.coerceIn(4, 120) }.coerceAtLeast(4) * 1000L
+    }
+    val turnKey = "${stateConfig.stateKey}_$cycleCount"
+
+    LaunchedEffect(turnKey, activeSlides, settings.slideConfig.autoPlay) {
+        slideIdx = 0
+        if (!settings.slideConfig.autoPlay || activeSlides.isEmpty()) return@LaunchedEffect
+        for (i in activeSlides.indices) {
+            slideIdx = i
+            val durMs = activeSlides[i].duration.coerceIn(4, 120) * 1000L
+            delay(durMs)
+        }
+        cycleCount += 1
+    }
+
+    LaunchedEffect(turnKey, activeOverlays, totalDurationMs, settings.slideConfig.autoPlay) {
+        overlayIdx = 0
+        if (!settings.slideConfig.autoPlay || activeOverlays.size <= 1) return@LaunchedEffect
+        val perOverlayMs = (totalDurationMs / activeOverlays.size).coerceAtLeast(1000L)
+        for (i in activeOverlays.indices) {
+            overlayIdx = i
+            delay(perOverlayMs)
+        }
+    }
+
+    val currentOverlay = activeOverlays.getOrNull(overlayIdx.coerceIn(0, activeOverlays.lastIndex.coerceAtLeast(0)))
+
+    Box(modifier = modifier) {
+        AnimatedContent(
+            targetState = "${stateConfig.stateKey}_${activeSlide.id}_$safeSlideIdx",
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+                if (isPerformanceMode) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                    fadeIn(tween(650)) togetherWith fadeOut(tween(450))
+                }
+            },
+            label = "StateSlideTransition"
+        ) { _ ->
+            CustomSlideView(
+                slide = activeSlide,
+                snapshot = snapshot,
+                assetsRootDir = assetsRootDir,
+                isExpanded = isExpanded,
+                wrapSystemSlideWithHeader = wrapSystemSlideWithHeader
+            )
+        }
+
+        if (renderHudOverlay) {
+            StateHudOverlay(
+                stateConfig = stateConfig,
+                snapshot = snapshot,
+                assetsRootDir = assetsRootDir,
+                currentOverlay = currentOverlay,
+                forceShowNextPrayer = forceShowNextPrayer,
+                isTartilOrTarhim = isTartilOrTarhim,
+                isTarhim = isTarhim,
+                isLogoMenuOpen = isLogoMenuOpen,
+                onLogoClick = onLogoClick,
+                isCompactContainer = !isExpanded
+            )
+        }
+    }
+}
+
+/**
+ * Reusable Grouped Slideshow Player driving all 10 target states:
  * `standby`, `standby_slideshow`, `tartil`, `tarhim`, `waktu_jumat`, `tarawih`,
- * `idul_fitri`, `idul_fitri_standby`, `idul_adha`, `idul_adha_standby`,
- * and `info_qurban`.
+ * `idul_fitri`, `idul_fitri_standby`, `idul_adha`, and `idul_adha_standby`.
  */
 @Composable
 fun GroupedSlideshowPlayer(
@@ -225,8 +330,13 @@ fun GroupedSlideshowPlayer(
 
     val safeGroupIdx = groupIdx.mod(groups.size)
     val activeGroup = groups[safeGroupIdx]
-    val activeSlides = remember(activeGroup, settings.slides, settings.infoQurban.enabled) {
-        activeGroup.activeSlidesFor(settings).ifEmpty { SlideItem.defaultSystemSlides() }
+    val activeArea = if (isExpanded) {
+        id.algaffar.jwstv.domain.model.SlideshowDisplayArea.FULLSCREEN
+    } else {
+        id.algaffar.jwstv.domain.model.SlideshowDisplayArea.SLIDESHOW_BOX
+    }
+    val activeSlides = remember(activeGroup, settings.slides, activeArea) {
+        activeGroup.activeSlidesFor(settings, activeArea).ifEmpty { SlideItem.defaultSystemSlides() }
     }
     val safeSlideIdx = slideIdx.mod(activeSlides.size)
     val activeSlide = activeSlides[safeSlideIdx]
@@ -362,8 +472,11 @@ fun MainSlideContainer(
     val palette = LocalJwsTheme.current
     val settings = snapshot.settings
 
-    val effectiveGroups: List<SlideshowGroup> = remember(settings, targetState) {
-        settings.resolveGroupsForState(targetState, SlideshowDisplayArea.SLIDESHOW_BOX)
+    val stateConfig = remember(settings, targetState) {
+        settings.resolveStateSlideshow(targetState)
+    }
+    val stateSlides = remember(settings, targetState) {
+        settings.resolveSlidesForState(targetState)
     }
 
     Box(
@@ -374,13 +487,14 @@ fun MainSlideContainer(
             .background(palette.bgCard)
             .border(1.5.dp, palette.border, RoundedCornerShape(20.dp))
     ) {
-        GroupedSlideshowPlayer(
-            groups = effectiveGroups,
+        StateSlideshowPlayer(
+            stateConfig = stateConfig,
+            slides = stateSlides,
             snapshot = snapshot,
             assetsRootDir = assetsRootDir,
             isExpanded = false,
             wrapSystemSlideWithHeader = false,
-            onActiveStateChanged = onActiveStateChanged,
+            renderHudOverlay = true,
             modifier = Modifier.fillMaxSize()
         )
     }

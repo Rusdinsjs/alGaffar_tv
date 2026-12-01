@@ -85,8 +85,8 @@ import id.algaffar.jwstv.domain.model.SlideshowTargetState
 import id.algaffar.jwstv.ui.JwsRuntimeSnapshot
 import id.algaffar.jwstv.ui.components.clock.ArtisticClock
 import id.algaffar.jwstv.ui.components.clock.ClockVariant
-import id.algaffar.jwstv.ui.screens.standby.FullscreenGroupHudOverlay
-import id.algaffar.jwstv.ui.screens.standby.GroupedSlideshowPlayer
+import id.algaffar.jwstv.ui.screens.standby.StateSlideshowPlayer
+import id.algaffar.jwstv.ui.screens.standby.resolveHudLayoutPlan
 import id.algaffar.jwstv.ui.screens.standby.HeaderClockCard
 import id.algaffar.jwstv.ui.screens.standby.LocalSlideVideoPlayer
 import id.algaffar.jwstv.ui.screens.standby.MosqueLogoBadge
@@ -136,15 +136,15 @@ fun TartilTarhimFullscreen(
     val adzanSeconds = (tick.secondsUntilAdzan ?: stageSeconds).coerceAtLeast(0L)
 
     val targetState = if (isTarhim) SlideshowTargetState.TARHIM else SlideshowTargetState.TARTIL
-    val tartilTarhimGroups = remember(settings, targetState) {
-        settings.resolveGroupsForState(targetState, SlideshowDisplayArea.FULLSCREEN)
+    val stateConfig = remember(settings, targetState) {
+        settings.resolveStateSlideshow(targetState)
     }
-    var activeGroup by remember(tartilTarhimGroups) {
-        mutableStateOf(tartilTarhimGroups.firstOrNull())
+    val stateSlides = remember(settings, targetState) {
+        settings.resolveSlidesForState(targetState)
     }
-    val safeInsets = remember(activeGroup, isTarhim) {
-        computeFullscreenSafeAreaInsets(
-            group = activeGroup,
+    val hudPlan = remember(stateConfig, isTarhim) {
+        resolveHudLayoutPlan(
+            stateConfig = stateConfig,
             isTartilOrTarhim = true,
             isTarhim = isTarhim
         )
@@ -154,15 +154,19 @@ fun TartilTarhimFullscreen(
     val particleColor = if (isTarhim) tarhimAmber else palette.accent
 
     Box(modifier = modifier.fillMaxSize()) {
-        // ─── 1. Dynamic Grouped Slideshow Layer (defaults to welcome & analog_clock) ───
-        GroupedSlideshowPlayer(
-            groups = tartilTarhimGroups,
+        // ─── 1. State-Based Slideshow + Modular HUD Layer ───
+        StateSlideshowPlayer(
+            stateConfig = stateConfig,
+            slides = stateSlides,
             snapshot = snapshot,
             assetsRootDir = assetsRootDir,
             isExpanded = true,
             wrapSystemSlideWithHeader = false,
-            safeAreaInsets = safeInsets,
-            onActiveGroupChanged = { activeGroup = it },
+            renderHudOverlay = true,
+            isTartilOrTarhim = true,
+            isTarhim = isTarhim,
+            isLogoMenuOpen = isLogoMenuOpen,
+            onLogoClick = onLogoClick,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -187,28 +191,14 @@ fun TartilTarhimFullscreen(
             )
         }
 
-        // ─── 3. Modular HUD (Identitas, Tanggal, Jam, Carousel PrayerTime) from active Group ───
-        FullscreenGroupHudOverlay(
-            group = activeGroup,
-            snapshot = snapshot,
-            assetsRootDir = assetsRootDir,
-            isTartilOrTarhim = true,
-            isLogoMenuOpen = isLogoMenuOpen,
-            onLogoClick = onLogoClick
-        )
-
-        // ─── 4. Patent Tartil/Tarhim Status Card (Audio Visualizer + Title + Next Prayer Mini) ───
-        val carouselPos = activeGroup?.normalizedHudCarouselPosition
-        val carouselBottom = if (activeGroup?.showPrayerCarousel == true && carouselPos == id.algaffar.jwstv.domain.model.SlideshowGroup.HUD_CAROUSEL_BOTTOM) 225.dp else 0.dp
-        val carouselStart = if (activeGroup?.showPrayerCarousel == true && carouselPos == id.algaffar.jwstv.domain.model.SlideshowGroup.HUD_CAROUSEL_LEFT) 480.dp else 0.dp
-        val carouselEnd = if (activeGroup?.showPrayerCarousel == true && carouselPos == id.algaffar.jwstv.domain.model.SlideshowGroup.HUD_CAROUSEL_RIGHT) 480.dp else 0.dp
+        // ─── 3. Patent Tartil/Tarhim Status Card (Audio Visualizer + Title + Next Prayer Mini) ───
         Box(
             modifier = Modifier
                 .align(if (!isTarhim) Alignment.BottomStart else Alignment.BottomEnd)
                 .padding(
-                    start = carouselStart + 16.dp,
-                    end = carouselEnd + 16.dp,
-                    bottom = carouselBottom + 14.dp
+                    start = 16.dp,
+                    end = 16.dp,
+                    bottom = hudPlan.bottomEdgeInsetDp.dp + 14.dp
                 )
         ) {
             TartilTarhimStatusCard(

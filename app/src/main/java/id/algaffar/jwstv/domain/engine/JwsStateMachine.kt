@@ -118,7 +118,7 @@ class JwsStateMachine(
         // 3. Priority: 5-Time Prayer Cycle, Friday (Jum'at), Ramadhan (Tarawih) & Past-Prayer Recovery
         evaluatePrayerCycleAndRecovery(zonedNow, settings, schedule, audioDurations)?.let { return it }
 
-        // 4. Priority: Scheduled Special Modes (YouTube Live, Night ScreenSaver, Info Qurban)
+        // 4. Priority: Scheduled Special Modes (YouTube Live, Night ScreenSaver)
         evaluateScheduledSpecialModes(zonedNow, settings, schedule)?.let { return it }
 
         // 5. Fallback: Idle Alternation (`STANDBY` <-> `STANDBY_SLIDESHOW`)
@@ -138,13 +138,22 @@ class JwsStateMachine(
                 val window = resolveTimeSlotWindow(now, slot) ?: continue
                 val (start, end) = window
                 if (!now.isBefore(start) && now.isBefore(end)) {
+                    val singleCycleSec = resolveFullscreenSingleCycleSeconds(
+                        settings = settings,
+                        targetState = id.algaffar.jwstv.domain.model.SlideshowTargetState.IDUL_FITRI
+                    )
+                    val fullscreenSec = if (singleCycleSec > 0L) {
+                        (singleCycleSec * fitri.resolvedRepeatCount().toLong()).coerceAtLeast(5L)
+                    } else {
+                        0L
+                    }
                     return computeAlternatingHolidayState(
                         now = now,
                         slotStart = start,
                         fullscreenState = AppState.IDUL_FITRI,
                         standbyState = AppState.IDUL_FITRI_STANDBY,
-                        fullscreenSec = fitri.fullscreenDuration.toLong().coerceAtLeast(5L),
-                        standbySec = fitri.standbyDuration.toLong().coerceAtLeast(5L)
+                        fullscreenSec = fullscreenSec,
+                        standbySec = fitri.resolvedStandbyDurationSeconds()
                     )
                 }
                 // Post-slot automatic Sholat Idul Fitri -> Khutbah Idul Fitri
@@ -186,13 +195,22 @@ class JwsStateMachine(
                 val window = resolveTimeSlotWindow(now, slot) ?: continue
                 val (start, end) = window
                 if (!now.isBefore(start) && now.isBefore(end)) {
+                    val singleCycleSec = resolveFullscreenSingleCycleSeconds(
+                        settings = settings,
+                        targetState = id.algaffar.jwstv.domain.model.SlideshowTargetState.IDUL_ADHA
+                    )
+                    val fullscreenSec = if (singleCycleSec > 0L) {
+                        (singleCycleSec * adha.resolvedRepeatCount().toLong()).coerceAtLeast(5L)
+                    } else {
+                        0L
+                    }
                     return computeAlternatingHolidayState(
                         now = now,
                         slotStart = start,
                         fullscreenState = AppState.IDUL_ADHA,
                         standbyState = AppState.IDUL_ADHA_STANDBY,
-                        fullscreenSec = adha.fullscreenDuration.toLong().coerceAtLeast(5L),
-                        standbySec = adha.standbyDuration.toLong().coerceAtLeast(5L)
+                        fullscreenSec = fullscreenSec,
+                        standbySec = adha.resolvedStandbyDurationSeconds()
                     )
                 }
                 val elapsedAfterEnd = ChronoUnit.SECONDS.between(end, now)
@@ -237,15 +255,27 @@ class JwsStateMachine(
         fullscreenSec: Long,
         standbySec: Long
     ): StateMachineTickResult {
-        val cycleSec = fullscreenSec + standbySec
+        if (fullscreenSec <= 0L) {
+            return StateMachineTickResult(
+                state = standbyState,
+                activePrayerId = null,
+                countdownSeconds = 0L,
+                totalStageSeconds = 0L,
+                secondsUntilAdzan = null,
+                shouldTriggerBeep = false,
+                shouldFadeOutAudio = false,
+                isNoSunnahWarningActive = false
+            )
+        }
+        val cycleSec = standbySec + fullscreenSec
         val elapsedInSlot = ChronoUnit.SECONDS.between(slotStart, now).coerceAtLeast(0L)
         val posInCycle = elapsedInSlot % cycleSec
-        return if (posInCycle < fullscreenSec) {
+        return if (posInCycle < standbySec) {
             StateMachineTickResult(
-                state = fullscreenState,
+                state = standbyState,
                 activePrayerId = null,
-                countdownSeconds = fullscreenSec - posInCycle,
-                totalStageSeconds = fullscreenSec,
+                countdownSeconds = standbySec - posInCycle,
+                totalStageSeconds = standbySec,
                 secondsUntilAdzan = null,
                 shouldTriggerBeep = false,
                 shouldFadeOutAudio = false,
@@ -254,10 +284,10 @@ class JwsStateMachine(
         } else {
             val rem = cycleSec - posInCycle
             StateMachineTickResult(
-                state = standbyState,
+                state = fullscreenState,
                 activePrayerId = null,
                 countdownSeconds = rem,
-                totalStageSeconds = standbySec,
+                totalStageSeconds = fullscreenSec,
                 secondsUntilAdzan = null,
                 shouldTriggerBeep = false,
                 shouldFadeOutAudio = false,
@@ -654,25 +684,6 @@ class JwsStateMachine(
             }
         }
 
-        // 4D. Scheduled Info Qurban (alternates INFO_QURBAN <-> STANDBY outside 5-time prayers)
-        if (settings.infoQurban.enabled) {
-            val qurban = settings.infoQurban
-            for (slot in qurban.timeSlots.filter { it.enabled }) {
-                val window = resolveTimeSlotWindow(now, slot) ?: continue
-                val (start, end) = window
-                if (!now.isBefore(start) && now.isBefore(end)) {
-                    return computeAlternatingHolidayState(
-                        now = now,
-                        slotStart = start,
-                        fullscreenState = AppState.INFO_QURBAN,
-                        standbyState = AppState.STANDBY,
-                        fullscreenSec = qurban.fullscreenDuration.toLong().coerceAtLeast(5L),
-                        standbySec = qurban.standbyDuration.toLong().coerceAtLeast(5L)
-                    )
-                }
-            }
-        }
-
         return null
     }
 
@@ -708,22 +719,47 @@ class JwsStateMachine(
 
     // ==================== 5. IDLE STANDBY & SLIDESHOW ALTERNATION ====================
 
+    private fun resolveFullscreenSingleCycleSeconds(
+        settings: AppStateSettings,
+        targetState: id.algaffar.jwstv.domain.model.SlideshowTargetState
+    ): Long {
+        val configuredFullscreenGroups = settings.resolveConfiguredGroupsForState(
+            targetState,
+            id.algaffar.jwstv.domain.model.SlideshowDisplayArea.FULLSCREEN
+        )
+        return if (configuredFullscreenGroups.isNotEmpty()) {
+            configuredFullscreenGroups.sumOf {
+                it.totalDurationSecondsFor(
+                    settings,
+                    id.algaffar.jwstv.domain.model.SlideshowDisplayArea.FULLSCREEN
+                ).toLong().coerceAtLeast(4L)
+            }
+        } else {
+            val fullscreenStateCfg = settings.resolveStateSlideshow(targetState)
+            if (fullscreenStateCfg.enabled) {
+                settings.resolveSlidesForState(
+                    targetState,
+                    allowEmptyWhenDisabled = true
+                ).sumOf { it.duration.coerceIn(4, 120).toLong() }
+            } else {
+                0L
+            }
+        }
+    }
+
     private fun evaluateIdleStandby(
         now: ZonedDateTime,
         settings: AppStateSettings
     ): StateMachineTickResult {
         val slideshowSettings = settings.standbySlideshow
-        val fullscreenGroups = settings.resolveGroupsForState(
-            id.algaffar.jwstv.domain.model.SlideshowTargetState.STANDBY_SLIDESHOW,
-            id.algaffar.jwstv.domain.model.SlideshowDisplayArea.FULLSCREEN
+        val singleCycleSec = resolveFullscreenSingleCycleSeconds(
+            settings = settings,
+            targetState = id.algaffar.jwstv.domain.model.SlideshowTargetState.STANDBY
         )
-        val singleCycleSec = fullscreenGroups.sumOf {
-            it.totalDurationSecondsFor(settings).toLong().coerceAtLeast(4L)
-        }
 
         if (slideshowSettings.enabled && singleCycleSec > 0L) {
-            val mainSec = slideshowSettings.durationMain.toLong().coerceAtLeast(10L)
-            val slideshowSec = (singleCycleSec * slideshowSettings.repeatCount.toLong().coerceAtLeast(1L))
+            val mainSec = slideshowSettings.resolvedDurationMainSeconds()
+            val slideshowSec = (singleCycleSec * slideshowSettings.resolvedRepeatCount().toLong())
                 .coerceAtLeast(5L)
 
             val totalCycle = mainSec + slideshowSec

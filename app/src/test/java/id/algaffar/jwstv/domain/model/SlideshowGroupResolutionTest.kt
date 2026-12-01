@@ -74,7 +74,9 @@ class SlideshowGroupResolutionTest {
             enabled = true,
             slideIds = listOf(eidSlide.id),
             displayArea = SlideshowDisplayArea.SLIDESHOW_BOX.key,
-            targetStates = listOf(SlideshowTargetState.IDUL_FITRI_STANDBY.key)
+            targetStates = listOf(SlideshowTargetState.IDUL_FITRI.key),
+            showInStandbyBox = true,
+            showInFullscreenArea = false
         )
 
         val settingsWithEid = AppStateSettings(
@@ -83,21 +85,56 @@ class SlideshowGroupResolutionTest {
         )
 
         val eidResult = settingsWithEid.resolveGroupsForState(
-            SlideshowTargetState.IDUL_FITRI_STANDBY,
+            SlideshowTargetState.IDUL_FITRI,
             SlideshowDisplayArea.SLIDESHOW_BOX
         )
         assertEquals(listOf("g-eid-standby"), eidResult.map { it.id })
 
-        // No dedicated group for IDUL_ADHA_STANDBY -> falls back to daily STANDBY group
+        // No dedicated group for IDUL_ADHA in SLIDESHOW_BOX -> falls back to daily STANDBY group
         val adhaFallback = settingsWithEid.resolveGroupsForState(
-            SlideshowTargetState.IDUL_ADHA_STANDBY,
+            SlideshowTargetState.IDUL_ADHA,
             SlideshowDisplayArea.SLIDESHOW_BOX
         )
         assertEquals(listOf("g-daily"), adhaFallback.map { it.id })
 
-        // Legacy removed state key `info_qurban_standby` safely resolves to null / STANDBY
+        // Legacy merged keys map cleanly to STANDBY / IDUL_FITRI / IDUL_ADHA
+        assertEquals(SlideshowTargetState.STANDBY, SlideshowTargetState.fromKey("standby_slideshow"))
+        assertEquals(SlideshowTargetState.IDUL_FITRI, SlideshowTargetState.fromKey("idul_fitri_standby"))
+        assertEquals(SlideshowTargetState.IDUL_ADHA, SlideshowTargetState.fromKey("idul_adha_standby"))
+
+        // Legacy removed slideshow state keys `info_qurban_standby` and `info_qurban` resolve to null
         assertEquals(null, SlideshowTargetState.fromKey("info_qurban_standby"))
+        assertEquals(null, SlideshowTargetState.fromKey("info_qurban"))
         assertEquals(AppState.STANDBY, AppState.fromSerialName("info_qurban_standby"))
+        assertEquals(AppState.INFO_QURBAN, AppState.fromSerialName("info_qurban"))
+
+        // System slide `iduladha_qurban` is active when enabled in Area Slide or Fullscreen
+        val qurbanSlide = SlideItem(
+            id = "slide-qurban",
+            title = "Daftar Qurban",
+            type = "iduladha_qurban",
+            source = SlideItem.SOURCE_SYSTEM,
+            enabled = true
+        )
+        val qurbanSlideGroup = SlideshowGroup(
+            id = "g-qurban-slide",
+            enabled = true,
+            standbySlideIds = listOf("slide-qurban"),
+            fullscreenSlideIds = listOf("slide-qurban"),
+            targetStates = listOf(SlideshowTargetState.STANDBY.key)
+        )
+        val qurbanSlidesSettings = AppStateSettings(
+            slides = SlideItem.defaultSystemSlides() + qurbanSlide,
+            slideGroups = listOf(qurbanSlideGroup)
+        )
+        assertEquals(
+            listOf("iduladha_qurban"),
+            qurbanSlideGroup.activeSlidesFor(qurbanSlidesSettings, SlideshowDisplayArea.SLIDESHOW_BOX).map { it.type }
+        )
+        assertEquals(
+            listOf("iduladha_qurban"),
+            qurbanSlideGroup.activeSlidesFor(qurbanSlidesSettings, SlideshowDisplayArea.FULLSCREEN).map { it.type }
+        )
     }
 
     @Test
@@ -141,10 +178,9 @@ class SlideshowGroupResolutionTest {
         )
         val group = SlideshowGroup(
             id = "g-dual",
-            targetStates = listOf(
-                SlideshowTargetState.STANDBY.key,
-                SlideshowTargetState.STANDBY_SLIDESHOW.key
-            ),
+            targetStates = listOf(SlideshowTargetState.STANDBY.key),
+            showInStandbyBox = true,
+            showInFullscreenArea = true,
             standbyExtras = SlideshowOverlaySettings(
                 overlayIds = listOf("ov-1"),
                 overlayPosition = SlideshowGroup.POS_BOTTOM_LEFT,
@@ -188,10 +224,18 @@ class SlideshowGroupResolutionTest {
     }
 
     @Test
-    fun `target state checklist automatically determines Area Slideshow vs Fullscreen tab visibility`() {
+    fun `target state and per-place toggles determine Area Slideshow vs Fullscreen visibility and slide lists`() {
+        val slideBox = SlideItem(id = "s-box", title = "Box Only", type = "text", duration = 10, enabled = true)
+        val slideFs = SlideItem(id = "s-fs", title = "FS Only", type = "text", duration = 20, enabled = true)
+        val library = SlideItem.defaultSystemSlides() + slideBox + slideFs
+
         val standbyOnly = SlideshowGroup(
             id = "g-sb",
-            targetStates = listOf(SlideshowTargetState.STANDBY.key)
+            targetStates = listOf(SlideshowTargetState.STANDBY.key),
+            showInStandbyBox = true,
+            showInFullscreenArea = false,
+            standbySlideIds = listOf(slideBox.id),
+            fullscreenSlideIds = listOf(slideFs.id)
         )
         assertTrue(standbyOnly.hasStandbyTargetState)
         assertEquals(false, standbyOnly.hasFullscreenTargetState)
@@ -199,11 +243,29 @@ class SlideshowGroupResolutionTest {
 
         val fullscreenOnly = SlideshowGroup(
             id = "g-fs",
-            targetStates = listOf(SlideshowTargetState.STANDBY_SLIDESHOW.key, SlideshowTargetState.TARTIL.key)
+            targetStates = listOf(SlideshowTargetState.STANDBY.key, SlideshowTargetState.TARTIL.key),
+            showInStandbyBox = false,
+            showInFullscreenArea = true,
+            standbySlideIds = listOf(slideBox.id),
+            fullscreenSlideIds = listOf(slideFs.id)
         )
         assertEquals(false, fullscreenOnly.hasStandbyTargetState)
         assertTrue(fullscreenOnly.hasFullscreenTargetState)
         assertEquals(SlideshowDisplayArea.FULLSCREEN, fullscreenOnly.derivedDisplayArea())
+
+        val dualGroup = SlideshowGroup(
+            id = "g-dual-slides",
+            targetStates = listOf(SlideshowTargetState.STANDBY.key),
+            showInStandbyBox = true,
+            showInFullscreenArea = true,
+            standbySlideIds = listOf(slideBox.id),
+            fullscreenSlideIds = listOf(slideFs.id)
+        )
+        val settings = AppStateSettings(slides = library, slideGroups = listOf(dualGroup))
+        assertEquals(listOf(slideBox.id), dualGroup.activeSlidesFor(settings, SlideshowDisplayArea.SLIDESHOW_BOX).map { it.id })
+        assertEquals(listOf(slideFs.id), dualGroup.activeSlidesFor(settings, SlideshowDisplayArea.FULLSCREEN).map { it.id })
+        assertEquals(10, dualGroup.totalDurationSecondsFor(settings, SlideshowDisplayArea.SLIDESHOW_BOX))
+        assertEquals(20, dualGroup.totalDurationSecondsFor(settings, SlideshowDisplayArea.FULLSCREEN))
     }
 
     @Test

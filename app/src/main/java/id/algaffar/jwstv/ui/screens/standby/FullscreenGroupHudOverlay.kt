@@ -1,5 +1,6 @@
 package id.algaffar.jwstv.ui.screens.standby
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -7,31 +8,51 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import id.algaffar.jwstv.domain.model.BrandSettings
+import id.algaffar.jwstv.domain.model.FloatingOverlayItem
+import id.algaffar.jwstv.domain.model.HudItemConfig
+import id.algaffar.jwstv.domain.model.HudWidgetType
+import id.algaffar.jwstv.domain.model.MasjidQrSettings
+import id.algaffar.jwstv.domain.model.OnlineFinanceSettings
 import id.algaffar.jwstv.domain.model.SlideshowGroup
+import id.algaffar.jwstv.domain.model.StateSlideshowConfig
 import id.algaffar.jwstv.ui.JwsRuntimeSnapshot
+import id.algaffar.jwstv.ui.settings.resolveMediaPreview
 import id.algaffar.jwstv.ui.theme.LocalJwsTheme
 import java.io.File
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -144,7 +165,7 @@ fun SimpleMosqueIdentityCard(
 
 /**
  * Modular HUD overlay for Fullscreen Slideshow states (`standby_slideshow`, `tartil`, `tarhim`,
- * `waktu_jumat`, `tarawih`, `idul_fitri`, `idul_adha`, `info_qurban`).
+ * `waktu_jumat`, `tarawih`, `idul_fitri`, `idul_adha`).
  * Renders only the HUD widgets enabled on the active [SlideshowGroup], honoring their chosen positions.
  */
 @Composable
@@ -340,5 +361,539 @@ fun BoxScope.FullscreenGroupHudOverlay(
                 .then(padModifier)
                 .size(width = 440.dp, height = 180.dp)
         )
+    }
+}
+
+// =========================================================================================
+// NEW STATE-BASED HUD ENGINE (9 Modular Widgets, 4 Corners, Priority Collision Avoidance)
+// =========================================================================================
+
+data class ResolvedHudCornerEntry(
+    val widget: HudWidgetType,
+    val config: HudItemConfig,
+    val slotIndex: Int, // 0 = exact corner anchor; >0 = shifted away from higher-priority HUD
+    val isShifted: Boolean
+)
+
+data class HudLayoutPlan(
+    val topLeft: List<ResolvedHudCornerEntry> = emptyList(),
+    val topRight: List<ResolvedHudCornerEntry> = emptyList(),
+    val bottomLeft: List<ResolvedHudCornerEntry> = emptyList(),
+    val bottomRight: List<ResolvedHudCornerEntry> = emptyList(),
+    val showCarousel: Boolean = false,
+    val carouselAtTop: Boolean = false,
+    val topEdgeInsetDp: Int = 0,
+    val bottomEdgeInsetDp: Int = 0,
+    val tartilBottomLeftInsetDp: Int = 0,
+    val tarhimBottomRightInsetDp: Int = 0
+) {
+    fun entriesFor(corner: String): List<ResolvedHudCornerEntry> = when (SlideshowGroup.normalizeCornerPosition(corner)) {
+        SlideshowGroup.POS_TOP_LEFT -> topLeft
+        SlideshowGroup.POS_TOP_RIGHT -> topRight
+        SlideshowGroup.POS_BOTTOM_LEFT -> bottomLeft
+        else -> bottomRight
+    }
+}
+
+/**
+ * Resolves visible HUD items into 4 corners with priority-based collision avoidance.
+ * Higher priority (`priority` smaller, e.g. 1 before 2) stays anchored at the corner;
+ * lower-priority HUDs sharing the same corner are automatically shifted horizontally/vertically
+ * so widgets never overlap.
+ *
+ * `CAROUSEL_PRAYER_HORIZONTAL` spans the full width at the top or bottom edge depending on its
+ * configured corner (`top-*` -> Top edge; `bottom-*` -> Bottom edge) and shifts corner HUDs away.
+ */
+fun resolveHudLayoutPlan(
+    stateConfig: StateSlideshowConfig,
+    availableWidgets: Set<HudWidgetType> = HudWidgetType.entries.toSet(),
+    forceShowNextPrayer: Boolean = false,
+    isTartilOrTarhim: Boolean = false,
+    isTarhim: Boolean = false
+): HudLayoutPlan {
+    val normalized = stateConfig.normalizedHudItems()
+    val visibleItems = normalized.filter { item ->
+        val widget = item.widgetType ?: return@filter false
+        if (widget !in availableWidgets) return@filter false
+        if (widget == HudWidgetType.CARD_NEXT_PRAYER && forceShowNextPrayer && !isTartilOrTarhim) {
+            return@filter true
+        }
+        if (widget == HudWidgetType.CARD_NEXT_PRAYER && isTartilOrTarhim && !item.visible) {
+            return@filter false
+        }
+        item.visible
+    }
+
+    val carouselItem = visibleItems.firstOrNull { it.widgetType == HudWidgetType.CAROUSEL_PRAYER_HORIZONTAL }
+    val showCarousel = carouselItem != null
+    val carouselAtTop = carouselItem != null && (
+        carouselItem.normalizedPosition == SlideshowGroup.POS_TOP_LEFT ||
+            carouselItem.normalizedPosition == SlideshowGroup.POS_TOP_RIGHT
+        )
+
+    val cornerItems = visibleItems
+        .filter { it.widgetType != HudWidgetType.CAROUSEL_PRAYER_HORIZONTAL }
+        .sortedWith(
+            compareBy<HudItemConfig> { it.normalizedPriority }
+                .thenBy { it.widgetType?.ordinal ?: Int.MAX_VALUE }
+        )
+
+    fun buildCornerList(cornerKey: String): List<ResolvedHudCornerEntry> {
+        val matching = cornerItems.filter { it.normalizedPosition == cornerKey }
+        return matching.mapIndexed { idx, item ->
+            ResolvedHudCornerEntry(
+                widget = item.widgetType!!,
+                config = item,
+                slotIndex = idx,
+                isShifted = idx > 0
+            )
+        }
+    }
+
+    return HudLayoutPlan(
+        topLeft = buildCornerList(SlideshowGroup.POS_TOP_LEFT),
+        topRight = buildCornerList(SlideshowGroup.POS_TOP_RIGHT),
+        bottomLeft = buildCornerList(SlideshowGroup.POS_BOTTOM_LEFT),
+        bottomRight = buildCornerList(SlideshowGroup.POS_BOTTOM_RIGHT),
+        showCarousel = showCarousel,
+        carouselAtTop = carouselAtTop,
+        topEdgeInsetDp = if (showCarousel && carouselAtTop) 225 else 0,
+        bottomEdgeInsetDp = if (showCarousel && !carouselAtTop) 225 else 0,
+        tartilBottomLeftInsetDp = if (isTartilOrTarhim && !isTarhim) 150 else 0,
+        tarhimBottomRightInsetDp = if (isTartilOrTarhim && isTarhim) 150 else 0
+    )
+}
+
+/**
+ * Computes [SlideshowSafeAreaInsets] for the underlying slide content so system slides
+ * pad away from active HUD bars and corner widgets.
+ */
+fun computeStateHudSafeAreaInsets(
+    plan: HudLayoutPlan
+): SlideshowSafeAreaInsets {
+    fun cornerHeightEstimate(entries: List<ResolvedHudCornerEntry>): Dp {
+        if (entries.isEmpty()) return 0.dp
+        val maxH = entries.maxOf { entry ->
+            when (entry.widget) {
+                HudWidgetType.CARD_NEXT_PRAYER -> 188
+                HudWidgetType.CARD_JAM -> 124
+                HudWidgetType.QR_INFAQ, HudWidgetType.QR_FINANCE -> 144
+                HudWidgetType.LIST_OVERLAY -> 120
+                HudWidgetType.BRAND_SIMPLE -> 112
+                HudWidgetType.CARD_TANGGAL -> 96
+                HudWidgetType.CARD_JAM_MINI -> 76
+                HudWidgetType.CAROUSEL_PRAYER_HORIZONTAL -> 0
+            }
+        }
+        return maxH.dp
+    }
+
+    val topLeftInset = plan.topEdgeInsetDp.dp + cornerHeightEstimate(plan.topLeft)
+    val topRightInset = plan.topEdgeInsetDp.dp + cornerHeightEstimate(plan.topRight)
+    val bottomLeftInset = plan.bottomEdgeInsetDp.dp + plan.tartilBottomLeftInsetDp.dp + cornerHeightEstimate(plan.bottomLeft)
+    val bottomRightInset = plan.bottomEdgeInsetDp.dp + plan.tarhimBottomRightInsetDp.dp + cornerHeightEstimate(plan.bottomRight)
+
+    return SlideshowSafeAreaInsets(
+        top = maxOf(topLeftInset, topRightInset),
+        topLeft = topLeftInset,
+        topRight = topRightInset,
+        bottomLeft = bottomLeftInset,
+        bottomRight = bottomRightInset
+    )
+}
+
+@Composable
+fun DateHudCard(
+    now: ZonedDateTime,
+    hijriFormatted: String,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalJwsTheme.current
+    val masehiText = remember(now.toLocalDate()) {
+        now.format(FULLSCREEN_DATE_FORMATTER)
+    }
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(palette.bgCard.copy(alpha = 0.90f))
+            .border(1.5.dp, palette.border, RoundedCornerShape(16.dp))
+            .padding(horizontal = 18.dp, vertical = 10.dp)
+    ) {
+        Text(
+            text = masehiText,
+            color = palette.textPrimary,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+        Text(
+            text = hijriFormatted,
+            color = palette.accent,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+fun MiniClockHudCard(
+    now: ZonedDateTime,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalJwsTheme.current
+    val hm = remember(now.hour, now.minute) {
+        String.format(Locale.US, "%02d:%02d", now.hour, now.minute)
+    }
+    val sec = remember(now.second) {
+        String.format(Locale.US, ":%02d", now.second)
+    }
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(palette.bgCard.copy(alpha = 0.92f))
+            .border(1.5.dp, palette.accent.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.AccessTime,
+            contentDescription = null,
+            tint = palette.accent,
+            modifier = Modifier.size(26.dp)
+        )
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = hm,
+                color = palette.textPrimary,
+                fontSize = 32.sp,
+                fontWeight = FontWeight.ExtraBold,
+                fontFamily = FontFamily.Monospace
+            )
+            Text(
+                text = sec,
+                color = palette.accent,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.padding(bottom = 3.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun SingleQrHudCard(
+    isFinance: Boolean,
+    masjidQr: MasjidQrSettings,
+    onlineFinance: OnlineFinanceSettings,
+    brandName: String,
+    assetsRootDir: File?,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalJwsTheme.current
+    val badgeTitle = if (isFinance) "QR KAS ONLINE" else "QR INFAQ MASJID"
+    val label = if (isFinance) {
+        onlineFinance.qrLabel.ifBlank { "Laporan Keuangan Online" }
+    } else {
+        masjidQr.label.ifBlank { "Infaq & Sedekah Digital" }
+    }
+    val subtitle = if (isFinance) {
+        "Scan mutasi kas ${brandName.ifBlank { "Masjid" }}"
+    } else {
+        listOf(masjidQr.bankName, masjidQr.nomorRekening)
+            .filter { it.isNotBlank() }
+            .joinToString(" • ")
+            .ifBlank { "Scan QRIS / E-Wallet" }
+    }
+    val payload = if (isFinance) {
+        onlineFinance.reportUrl.ifBlank { onlineFinance.sheetUrl }
+            .ifBlank { masjidQr.link }
+            .ifBlank { "https://masjidalgaffar.id/keuangan" }
+    } else {
+        masjidQr.link.ifBlank { "https://masjidalgaffar.id/infaq" }
+    }
+    val customQrPath = if (isFinance) "" else masjidQr.customQrImage
+    val resolvedCustomQr = remember(customQrPath, assetsRootDir) {
+        if (customQrPath.isBlank()) null else resolveMediaPreview(customQrPath, assetsRootDir)
+    }
+    val qrBitmap = remember(payload) {
+        generateQrBitmap(payload, 220)
+    }
+    val accentColor = if (isFinance) Color(0xFF38BDF8) else palette.accent
+
+    Row(
+        modifier = modifier
+            .widthIn(min = 270.dp, max = 380.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(palette.bgCard.copy(alpha = 0.94f))
+            .border(1.5.dp, accentColor.copy(alpha = 0.72f), RoundedCornerShape(18.dp))
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(86.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White)
+                .padding(5.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            when {
+                resolvedCustomQr != null -> {
+                    AsyncImage(
+                        model = resolvedCustomQr,
+                        contentDescription = label,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(76.dp)
+                    )
+                }
+                qrBitmap != null -> {
+                    Image(
+                        bitmap = qrBitmap.asImageBitmap(),
+                        contentDescription = label,
+                        modifier = Modifier.size(76.dp)
+                    )
+                }
+                else -> {
+                    Icon(
+                        imageVector = Icons.Default.QrCode2,
+                        contentDescription = null,
+                        tint = Color.Black,
+                        modifier = Modifier.size(48.dp)
+                    )
+                }
+            }
+        }
+        Column(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                text = badgeTitle,
+                color = accentColor,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.8.sp,
+                maxLines = 1
+            )
+            Text(
+                text = label,
+                color = palette.textPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                color = palette.textSecondary,
+                fontSize = 12.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/**
+ * Renders all enabled HUD widgets for a [StateSlideshowConfig] across the 4 corners,
+ * automatically resolving collisions by shifting lower-priority HUDs horizontally or vertically.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BoxScope.StateHudOverlay(
+    stateConfig: StateSlideshowConfig,
+    snapshot: JwsRuntimeSnapshot,
+    assetsRootDir: File?,
+    currentOverlay: FloatingOverlayItem?,
+    forceShowNextPrayer: Boolean = false,
+    isTartilOrTarhim: Boolean = false,
+    isTarhim: Boolean = false,
+    isLogoMenuOpen: Boolean = false,
+    onLogoClick: (() -> Unit)? = null,
+    isCompactContainer: Boolean = false
+) {
+    val settings = snapshot.settings
+    val availableWidgets = remember(
+        settings.masjidQr.enabled,
+        settings.onlineFinance.enabled,
+        currentOverlay
+    ) {
+        buildSet {
+            add(HudWidgetType.BRAND_SIMPLE)
+            add(HudWidgetType.CARD_TANGGAL)
+            add(HudWidgetType.CARD_JAM_MINI)
+            add(HudWidgetType.CARD_JAM)
+            add(HudWidgetType.CARD_NEXT_PRAYER)
+            add(HudWidgetType.CAROUSEL_PRAYER_HORIZONTAL)
+            if (settings.masjidQr.enabled) add(HudWidgetType.QR_INFAQ)
+            if (settings.onlineFinance.enabled) add(HudWidgetType.QR_FINANCE)
+            if (currentOverlay != null) add(HudWidgetType.LIST_OVERLAY)
+        }
+    }
+
+    val plan = remember(
+        stateConfig,
+        availableWidgets,
+        forceShowNextPrayer,
+        isTartilOrTarhim,
+        isTarhim
+    ) {
+        resolveHudLayoutPlan(
+            stateConfig = stateConfig,
+            availableWidgets = availableWidgets,
+            forceShowNextPrayer = forceShowNextPrayer,
+            isTartilOrTarhim = isTartilOrTarhim,
+            isTarhim = isTarhim
+        )
+    }
+
+    // 1. Optional Full-Width Horizontal Prayer Times Carousel
+    if (plan.showCarousel) {
+        PrayerTimesCarousel(
+            schedule = snapshot.schedule,
+            scrollIntervalSeconds = settings.prayerSettings.prayerTimeScrollInterval,
+            isVertical = false,
+            modifier = Modifier
+                .align(if (plan.carouselAtTop) Alignment.TopCenter else Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(225.dp)
+        )
+    }
+
+    val hPad = if (isCompactContainer) 14.dp else 24.dp
+    val vPad = if (isCompactContainer) 12.dp else 16.dp
+
+    @Composable
+    fun RenderWidget(entry: ResolvedHudCornerEntry) {
+        when (entry.widget) {
+            HudWidgetType.BRAND_SIMPLE -> SimpleMosqueIdentityCard(
+                brand = settings.brand,
+                assetsRootDir = assetsRootDir,
+                isLogoMenuOpen = isLogoMenuOpen,
+                onLogoClick = onLogoClick
+            )
+            HudWidgetType.CARD_TANGGAL -> DateHudCard(
+                now = snapshot.now,
+                hijriFormatted = snapshot.hijriDate.formatted
+            )
+            HudWidgetType.CARD_JAM_MINI -> MiniClockHudCard(now = snapshot.now)
+            HudWidgetType.CARD_JAM -> HeaderClockCard(
+                now = snapshot.now,
+                clockStyle = settings.brand.clockStyle,
+                modifier = Modifier.size(width = 360.dp, height = 112.dp)
+            )
+            HudWidgetType.CARD_NEXT_PRAYER -> NextPrayerCountdownCard(
+                schedule = snapshot.schedule,
+                modifier = Modifier.size(
+                    width = if (isCompactContainer) 360.dp else 440.dp,
+                    height = if (isCompactContainer) 150.dp else 180.dp
+                )
+            )
+            HudWidgetType.QR_INFAQ -> SingleQrHudCard(
+                isFinance = false,
+                masjidQr = settings.masjidQr,
+                onlineFinance = settings.onlineFinance,
+                brandName = settings.brand.name,
+                assetsRootDir = assetsRootDir
+            )
+            HudWidgetType.QR_FINANCE -> SingleQrHudCard(
+                isFinance = true,
+                masjidQr = settings.masjidQr,
+                onlineFinance = settings.onlineFinance,
+                brandName = settings.brand.name,
+                assetsRootDir = assetsRootDir
+            )
+            HudWidgetType.LIST_OVERLAY -> {
+                if (currentOverlay != null) {
+                    StaticFloatingOverlayBanner(
+                        overlay = currentOverlay,
+                        position = entry.config.normalizedPosition,
+                        isFullscreen = !isCompactContainer
+                    )
+                }
+            }
+            HudWidgetType.CAROUSEL_PRAYER_HORIZONTAL -> Unit
+        }
+    }
+
+    // 2. Render each of the 4 corners with FlowRow collision-avoidance
+    // Top-Left: priority 1 at left edge, lower priority shifts right (or down on wrap)
+    if (plan.topLeft.isNotEmpty()) {
+        FlowRow(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(
+                    top = plan.topEdgeInsetDp.dp + vPad,
+                    start = hPad,
+                    end = hPad
+                ),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            plan.topLeft.forEach { entry ->
+                RenderWidget(entry)
+            }
+        }
+    }
+
+    // Top-Right: priority 1 at right edge, lower priority shifts left (or down on wrap)
+    if (plan.topRight.isNotEmpty()) {
+        FlowRow(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(
+                    top = plan.topEdgeInsetDp.dp + vPad,
+                    start = hPad,
+                    end = hPad
+                ),
+            horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            plan.topRight.asReversed().forEach { entry ->
+                RenderWidget(entry)
+            }
+        }
+    }
+
+    // Bottom-Left: priority 1 at left edge, lower priority shifts right (or up above carousel/tartil)
+    if (plan.bottomLeft.isNotEmpty()) {
+        FlowRow(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(
+                    bottom = plan.bottomEdgeInsetDp.dp + plan.tartilBottomLeftInsetDp.dp + vPad,
+                    start = hPad,
+                    end = hPad
+                ),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            plan.bottomLeft.forEach { entry ->
+                RenderWidget(entry)
+            }
+        }
+    }
+
+    // Bottom-Right: priority 1 at right edge, lower priority shifts left (or up above carousel/tarhim)
+    if (plan.bottomRight.isNotEmpty()) {
+        FlowRow(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(
+                    bottom = plan.bottomEdgeInsetDp.dp + plan.tarhimBottomRightInsetDp.dp + vPad,
+                    start = hPad,
+                    end = hPad
+                ),
+            horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            plan.bottomRight.asReversed().forEach { entry ->
+                RenderWidget(entry)
+            }
+        }
     }
 }

@@ -394,7 +394,8 @@ fun OverlayTextSettingsTab(
             prev.copy(
                 floatingOverlays = updated,
                 overlayTextList = updated.map { it.message },
-                slideGroups = prev.pruneGroupOverlays(validIds)
+                slideGroups = prev.pruneGroupOverlays(validIds),
+                stateSlideshows = prev.pruneStateOverlays(validIds)
             )
         }
     }
@@ -402,7 +403,7 @@ fun OverlayTextSettingsTab(
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         HybridSectionCard(
             title = "Daftar Floating Overlay (${settings.floatingOverlays.size} Overlay)",
-            subtitle = "Kelola Judul & Isi Floating Overlay statis. Pemanggilan, posisi sudut, dan durasi tampil otomatis diatur di setiap Group Slideshow."
+            subtitle = "Kelola Judul & Isi Floating Overlay statis. Pemanggilan, posisi sudut, dan prioritas tampil otomatis diatur di setiap Mode Tayang Slideshow."
         ) {
             HybridInfoBanner(
                 text = "Floating Overlay ditampilkan secara statis (bukan running text). Untuk menampilkannya di layar TV, pilih Judul Floating Overlay di dalam pengaturan Group Slideshow (menu Tampilan → Slideshow Info). Durasi tiap overlay otomatis dibagi rata = Total Durasi Slide Group ÷ Jumlah Floating Overlay.",
@@ -903,20 +904,27 @@ fun StandbyModeSettingsTab(
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 HybridNumberStepper(
                     label = "Durasi Layar Utama Sebelum Slideshow",
-                    value = standby.durationMain,
-                    min = 15,
-                    max = 600,
-                    step = 15,
-                    unit = "detik",
+                    value = standby.resolvedDurationMainMinutes(),
+                    min = 1,
+                    max = 30,
+                    step = 1,
+                    unit = "menit",
                     enabled = standby.enabled,
                     onValueChange = { v ->
-                        actions.onUpdateSettings { it.copy(standbySlideshow = it.standbySlideshow.copy(durationMain = v)) }
+                        actions.onUpdateSettings {
+                            it.copy(
+                                standbySlideshow = it.standbySlideshow.copy(
+                                    durationMainMinutes = v,
+                                    durationMain = v * 60
+                                )
+                            )
+                        }
                     },
                     modifier = Modifier.weight(1f)
                 )
                 HybridNumberStepper(
                     label = "Jumlah Putaran Slide",
-                    value = standby.repeatCount,
+                    value = standby.resolvedRepeatCount(),
                     min = 1,
                     max = 10,
                     unit = "putaran",

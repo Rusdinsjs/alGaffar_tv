@@ -79,7 +79,7 @@ import id.algaffar.jwstv.ui.components.clock.BigAnalogClock
 import id.algaffar.jwstv.ui.components.clock.ClockVariant
 import id.algaffar.jwstv.ui.screens.standby.FinanceMetricBox
 import id.algaffar.jwstv.ui.screens.standby.FullscreenGroupHudOverlay
-import id.algaffar.jwstv.ui.screens.standby.GroupedSlideshowPlayer
+import id.algaffar.jwstv.ui.screens.standby.StateSlideshowPlayer
 import id.algaffar.jwstv.ui.screens.standby.computeFullscreenHiddenCorners
 import id.algaffar.jwstv.ui.screens.standby.computeFullscreenSafeAreaInsets
 import id.algaffar.jwstv.ui.screens.standby.HeaderBar
@@ -180,8 +180,11 @@ fun WaktuJumatFullscreen(
         }
 
         // Main Rotating Slide Area
-        val jumatGroups = remember(snapshot.settings) {
-            snapshot.settings.resolveGroupsForState(SlideshowTargetState.WAKTU_JUMAT, SlideshowDisplayArea.FULLSCREEN)
+        val jumatStateCfg = remember(snapshot.settings) {
+            snapshot.settings.resolveStateSlideshow(SlideshowTargetState.WAKTU_JUMAT)
+        }
+        val jumatSlides = remember(snapshot.settings) {
+            snapshot.settings.resolveSlidesForState(SlideshowTargetState.WAKTU_JUMAT, allowEmptyWhenDisabled = true)
         }
         Box(
             modifier = Modifier
@@ -191,13 +194,15 @@ fun WaktuJumatFullscreen(
                 .background(palette.bgCard)
                 .border(1.5.dp, palette.border, RoundedCornerShape(24.dp))
         ) {
-            if (jumatGroups.isNotEmpty()) {
-                GroupedSlideshowPlayer(
-                    groups = jumatGroups,
+            if (jumatStateCfg.enabled && jumatSlides.isNotEmpty()) {
+                StateSlideshowPlayer(
+                    stateConfig = jumatStateCfg,
+                    slides = jumatSlides,
                     snapshot = snapshot,
                     assetsRootDir = assetsRootDir,
                     isExpanded = true,
                     wrapSystemSlideWithHeader = false,
+                    renderHudOverlay = true,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
@@ -376,8 +381,11 @@ fun TarawihFullscreen(
         }
 
         // Main Rotating Slide Area
-        val ramadhanGroups = remember(snapshot.settings) {
-            snapshot.settings.resolveGroupsForState(SlideshowTargetState.TARAWIH, SlideshowDisplayArea.FULLSCREEN)
+        val ramadhanStateCfg = remember(snapshot.settings) {
+            snapshot.settings.resolveStateSlideshow(SlideshowTargetState.TARAWIH)
+        }
+        val ramadhanSlides = remember(snapshot.settings) {
+            snapshot.settings.resolveSlidesForState(SlideshowTargetState.TARAWIH, allowEmptyWhenDisabled = true)
         }
         Box(
             modifier = Modifier
@@ -387,13 +395,15 @@ fun TarawihFullscreen(
                 .background(palette.bgCard)
                 .border(1.5.dp, palette.border, RoundedCornerShape(24.dp))
         ) {
-            if (ramadhanGroups.isNotEmpty()) {
-                GroupedSlideshowPlayer(
-                    groups = ramadhanGroups,
+            if (ramadhanStateCfg.enabled && ramadhanSlides.isNotEmpty()) {
+                StateSlideshowPlayer(
+                    stateConfig = ramadhanStateCfg,
+                    slides = ramadhanSlides,
                     snapshot = snapshot,
                     assetsRootDir = assetsRootDir,
                     isExpanded = true,
                     wrapSystemSlideWithHeader = false,
+                    renderHudOverlay = true,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
@@ -983,13 +993,12 @@ private fun RamadhanTimeBox(
 }
 
 /**
- * 3. IDUL FITRI, IDUL ADHA & INFO QURBAN FULLSCREEN (`IdulFitriContent.tsx`, `IdulAdhaContent.tsx`)
+ * 3. IDUL FITRI & IDUL ADHA FULLSCREEN (`IdulFitriContent.tsx`, `IdulAdhaContent.tsx`)
  * Mengacu pada UI/UX `WaktuJumatFullscreen` & `TarawihFullscreen`:
  * - Top Header: `HeaderBar` + `HeaderClockCard`
  * - Main Rotating Slide Area:
  *   - Idul Fitri: Page 0 = Petugas (`OfficerRoleRowCard`), Page 1 = Keuangan Kas (`FinanceMetricBox` 2x2)
  *   - Idul Adha: Page 0 = Petugas (`OfficerRoleRowCard`), Page 1..N = Kelompok Qurban
- *   - Info Qurban: Page 0..N-1 = Kelompok Qurban
  * - Bottom Row: Countdown / Event Badge Card + Quoted Reminder Text
  */
 @Composable
@@ -1031,11 +1040,7 @@ fun HolidayAndQurbanFullscreen(
         isIdulFitri -> 2
         else -> 1 + qurbanGroups.size.coerceAtLeast(1)
     }
-    val slideDurationSec = when {
-        isInfoQurbanOnly -> settings.infoQurban.slideDuration
-        isIdulFitri -> settings.idulFitri.slideDuration
-        else -> settings.idulAdha.slideDuration
-    }.coerceIn(5, 60)
+    val slideDurationSec = (if (isIdulFitri) settings.idulFitri.slideDuration else settings.idulAdha.slideDuration).coerceIn(5, 60)
 
     var page by remember { mutableIntStateOf(0) }
     LaunchedEffect(slideDurationSec, totalPages) {
@@ -1083,13 +1088,12 @@ fun HolidayAndQurbanFullscreen(
         }
 
         // Main Rotating Slide Area
-        val holidayTargetState = when {
-            isInfoQurbanOnly -> SlideshowTargetState.INFO_QURBAN
-            isIdulFitri -> SlideshowTargetState.IDUL_FITRI
-            else -> SlideshowTargetState.IDUL_ADHA
+        val holidayTargetState = if (isInfoQurbanOnly) null else if (isIdulFitri) SlideshowTargetState.IDUL_FITRI else SlideshowTargetState.IDUL_ADHA
+        val holidayStateCfg = remember(settings, holidayTargetState) {
+            holidayTargetState?.let { settings.resolveStateSlideshow(it) }
         }
-        val holidayGroups = remember(settings, holidayTargetState) {
-            settings.resolveGroupsForState(holidayTargetState, SlideshowDisplayArea.FULLSCREEN)
+        val holidaySlides = remember(settings, holidayTargetState) {
+            holidayTargetState?.let { settings.resolveSlidesForState(it, allowEmptyWhenDisabled = true) }.orEmpty()
         }
         Box(
             modifier = Modifier
@@ -1099,13 +1103,15 @@ fun HolidayAndQurbanFullscreen(
                 .background(palette.bgCard)
                 .border(1.5.dp, palette.border, RoundedCornerShape(24.dp))
         ) {
-            if (holidayGroups.isNotEmpty()) {
-                GroupedSlideshowPlayer(
-                    groups = holidayGroups,
+            if (holidayStateCfg != null && holidayStateCfg.enabled && holidaySlides.isNotEmpty()) {
+                StateSlideshowPlayer(
+                    stateConfig = holidayStateCfg,
+                    slides = holidaySlides,
                     snapshot = snapshot,
                     assetsRootDir = assetsRootDir,
                     isExpanded = true,
                     wrapSystemSlideWithHeader = false,
+                    renderHudOverlay = true,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
@@ -1587,49 +1593,27 @@ fun StandbySlideshowFullscreen(
     assetsRootDir: File?,
     modifier: Modifier = Modifier
 ) {
-    val fullscreenGroups = remember(snapshot.settings) {
-        snapshot.settings.resolveGroupsForState(
-            SlideshowTargetState.STANDBY_SLIDESHOW,
-            SlideshowDisplayArea.FULLSCREEN
-        )
+    val stateConfig = remember(snapshot.settings) {
+        snapshot.settings.resolveStateSlideshow(SlideshowTargetState.STANDBY)
     }
-    var activeGroup by remember(fullscreenGroups) {
-        mutableStateOf(fullscreenGroups.firstOrNull())
+    val stateSlides = remember(snapshot.settings) {
+        snapshot.settings.resolveSlidesForState(SlideshowTargetState.STANDBY)
     }
     val standbyCfg = snapshot.settings.standbySlideshow
     val forceNearAdzanNextPrayer = standbyCfg.showNextPrayerCard &&
         snapshot.schedule.secondsToNextPrayer in 1L..(standbyCfg.nextPrayerThresholdMinutes.coerceIn(5, 120) * 60L)
-    val hiddenCorners = remember(activeGroup, forceNearAdzanNextPrayer) {
-        computeFullscreenHiddenCorners(
-            group = activeGroup,
-            forceShowNextPrayer = forceNearAdzanNextPrayer
-        )
-    }
-    val safeInsets = remember(activeGroup, forceNearAdzanNextPrayer) {
-        computeFullscreenSafeAreaInsets(
-            group = activeGroup,
-            forceShowNextPrayer = forceNearAdzanNextPrayer
-        )
-    }
 
     Box(modifier = modifier.fillMaxSize()) {
-        GroupedSlideshowPlayer(
-            groups = fullscreenGroups,
+        StateSlideshowPlayer(
+            stateConfig = stateConfig,
+            slides = stateSlides,
             snapshot = snapshot,
             assetsRootDir = assetsRootDir,
             isExpanded = true,
             wrapSystemSlideWithHeader = true,
-            hiddenCorners = hiddenCorners,
-            safeAreaInsets = safeInsets,
-            onActiveGroupChanged = { activeGroup = it },
+            renderHudOverlay = true,
+            forceShowNextPrayer = forceNearAdzanNextPrayer,
             modifier = Modifier.fillMaxSize()
-        )
-
-        FullscreenGroupHudOverlay(
-            group = activeGroup,
-            snapshot = snapshot,
-            assetsRootDir = assetsRootDir,
-            forceShowNextPrayer = forceNearAdzanNextPrayer
         )
     }
 }

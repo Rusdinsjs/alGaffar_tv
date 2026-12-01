@@ -33,8 +33,8 @@ fun StandbyScreen(
     val settings = snapshot.settings
     val targetState = remember(snapshot.tickResult.state) {
         when (snapshot.tickResult.state) {
-            AppState.IDUL_FITRI_STANDBY -> SlideshowTargetState.IDUL_FITRI_STANDBY
-            AppState.IDUL_ADHA_STANDBY -> SlideshowTargetState.IDUL_ADHA_STANDBY
+            AppState.IDUL_FITRI_STANDBY, AppState.IDUL_FITRI -> SlideshowTargetState.IDUL_FITRI
+            AppState.IDUL_ADHA_STANDBY, AppState.IDUL_ADHA -> SlideshowTargetState.IDUL_ADHA
             else -> SlideshowTargetState.STANDBY
         }
     }

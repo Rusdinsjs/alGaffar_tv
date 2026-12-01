@@ -217,24 +217,22 @@ class SettingsRepository(
                     .filter { libraryById.containsKey(it) }
                     .ifEmpty { id.algaffar.jwstv.domain.model.SlideItem.defaultSystemSlides().map { it.id } }
 
+                val migratedShowInStandbyBox = grp.showInStandbyBox ?: grp.resolvedShowInStandbyBox()
+                val migratedShowInFullscreenArea = grp.showInFullscreenArea ?: grp.resolvedShowInFullscreenArea()
+
                 val states = if (grp.targetStates.isNotEmpty()) {
                     grp.targetStates.mapNotNull {
                         id.algaffar.jwstv.domain.model.SlideshowTargetState.fromKey(it)?.key
                     }.distinct()
                 } else {
                     buildList {
-                        if (grp.showInMain) add(id.algaffar.jwstv.domain.model.SlideshowTargetState.STANDBY.key)
-                        if (grp.showInSlideshow) add(id.algaffar.jwstv.domain.model.SlideshowTargetState.STANDBY_SLIDESHOW.key)
+                        if (grp.showInMain || grp.showInSlideshow) {
+                            add(id.algaffar.jwstv.domain.model.SlideshowTargetState.STANDBY.key)
+                        }
                         if (grp.showInJumat) add(id.algaffar.jwstv.domain.model.SlideshowTargetState.WAKTU_JUMAT.key)
                         if (grp.showInRamadhan) add(id.algaffar.jwstv.domain.model.SlideshowTargetState.TARAWIH.key)
-                        if (grp.showInIdulFitri) {
-                            add(id.algaffar.jwstv.domain.model.SlideshowTargetState.IDUL_FITRI.key)
-                            add(id.algaffar.jwstv.domain.model.SlideshowTargetState.IDUL_FITRI_STANDBY.key)
-                        }
-                        if (grp.showInIdulAdha) {
-                            add(id.algaffar.jwstv.domain.model.SlideshowTargetState.IDUL_ADHA.key)
-                            add(id.algaffar.jwstv.domain.model.SlideshowTargetState.IDUL_ADHA_STANDBY.key)
-                        }
+                        if (grp.showInIdulFitri) add(id.algaffar.jwstv.domain.model.SlideshowTargetState.IDUL_FITRI.key)
+                        if (grp.showInIdulAdha) add(id.algaffar.jwstv.domain.model.SlideshowTargetState.IDUL_ADHA.key)
                     }
                 }
 
@@ -255,6 +253,8 @@ class SettingsRepository(
                     slides = ids.mapNotNull { libraryById[it] },
                     displayArea = area,
                     targetStates = states,
+                    showInStandbyBox = migratedShowInStandbyBox,
+                    showInFullscreenArea = migratedShowInFullscreenArea,
                     qrRenderArea = qrArea
                 )
             }
@@ -276,6 +276,78 @@ class SettingsRepository(
             current = current.copy(
                 schemaVersion = 8,
                 slideGroups = migratedGroups
+            )
+        }
+        if (current.schemaVersion < 9) {
+            val migratedStates = id.algaffar.jwstv.domain.model.StateSlideshowConfig.defaultMap().toMutableMap()
+            for (state in id.algaffar.jwstv.domain.model.SlideshowTargetState.entries) {
+                val existingState = current.stateSlideshows[state.key]
+                if (existingState != null) {
+                    migratedStates[state.key] = existingState.copy(
+                        hudItems = existingState.normalizedHudItems()
+                    )
+                } else {
+                    val matchingGroups = current.resolveConfiguredGroupsForState(state, null)
+                    if (matchingGroups.isNotEmpty()) {
+                        val mergedSlideIds = matchingGroups.flatMap { it.resolvedSlideIds() }.distinct()
+                        val firstGrp = matchingGroups.first()
+                        val extras = if (state.supportsDualPresentation) firstGrp.resolvedStandbyExtras() else firstGrp.resolvedFullscreenExtras()
+                        val defaultHuds = id.algaffar.jwstv.domain.model.StateSlideshowConfig.defaultHudItemsForState(state.key)
+                            .associateBy { it.type }.toMutableMap()
+                        val qrIds = extras.normalizedQrContentIds
+                        defaultHuds[id.algaffar.jwstv.domain.model.HudWidgetType.QR_INFAQ.key]?.let {
+                            defaultHuds[it.type] = it.copy(
+                                visible = id.algaffar.jwstv.domain.model.SlideshowOverlaySettings.QR_CONTENT_INFAQ in qrIds,
+                                position = extras.resolvedQrCardPosition
+                            )
+                        }
+                        defaultHuds[id.algaffar.jwstv.domain.model.HudWidgetType.QR_FINANCE.key]?.let {
+                            defaultHuds[it.type] = it.copy(
+                                visible = id.algaffar.jwstv.domain.model.SlideshowOverlaySettings.QR_CONTENT_FINANCE in qrIds,
+                                position = extras.resolvedQrCardPosition
+                            )
+                        }
+                        defaultHuds[id.algaffar.jwstv.domain.model.HudWidgetType.LIST_OVERLAY.key]?.let {
+                            defaultHuds[it.type] = it.copy(
+                                visible = extras.overlayIds.isNotEmpty(),
+                                position = extras.normalizedOverlayPosition
+                            )
+                        }
+                        if (!state.supportsDualPresentation) {
+                            defaultHuds[id.algaffar.jwstv.domain.model.HudWidgetType.BRAND_SIMPLE.key]?.let {
+                                defaultHuds[it.type] = it.copy(visible = firstGrp.showIdentitySimple)
+                            }
+                            defaultHuds[id.algaffar.jwstv.domain.model.HudWidgetType.CARD_TANGGAL.key]?.let {
+                                defaultHuds[it.type] = it.copy(visible = firstGrp.showDateCard)
+                            }
+                            defaultHuds[id.algaffar.jwstv.domain.model.HudWidgetType.CARD_JAM.key]?.let {
+                                defaultHuds[it.type] = it.copy(visible = firstGrp.showClockCard)
+                            }
+                            defaultHuds[id.algaffar.jwstv.domain.model.HudWidgetType.CARD_NEXT_PRAYER.key]?.let {
+                                defaultHuds[it.type] = it.copy(
+                                    visible = firstGrp.showNextPrayerCard,
+                                    position = firstGrp.normalizedNextPrayerPosition
+                                )
+                            }
+                            defaultHuds[id.algaffar.jwstv.domain.model.HudWidgetType.CAROUSEL_PRAYER_HORIZONTAL.key]?.let {
+                                defaultHuds[it.type] = it.copy(visible = firstGrp.showPrayerCarousel)
+                            }
+                        }
+                        migratedStates[state.key] = id.algaffar.jwstv.domain.model.StateSlideshowConfig(
+                            stateKey = state.key,
+                            enabled = true,
+                            slideIds = mergedSlideIds.ifEmpty {
+                                id.algaffar.jwstv.domain.model.SlideItem.defaultSystemSlides().map { it.id }
+                            },
+                            overlayIds = extras.overlayIds,
+                            hudItems = defaultHuds.values.toList()
+                        )
+                    }
+                }
+            }
+            current = current.copy(
+                schemaVersion = 9,
+                stateSlideshows = migratedStates
             )
         }
         return current

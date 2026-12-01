@@ -963,7 +963,8 @@ class KtorRemoteServer(
             putJsonObject("standbySlideshow") {
                 put("enabled", settings.standbySlideshow.enabled)
                 put("slideDuration", settings.standbySlideshow.durationMain)
-                put("repeatCount", settings.standbySlideshow.repeatCount)
+                put("durationMainMinutes", settings.standbySlideshow.resolvedDurationMainMinutes())
+                put("repeatCount", settings.standbySlideshow.resolvedRepeatCount())
                 put("showNextPrayerCard", settings.standbySlideshow.showNextPrayerCard)
                 put("nextPrayerThresholdMinutes", settings.standbySlideshow.nextPrayerThresholdMinutes)
             }
@@ -975,6 +976,8 @@ class KtorRemoteServer(
                 put("bilal", settings.idulFitri.petugas.bilal)
                 put("fullscreenDuration", settings.idulFitri.fullscreenDuration)
                 put("standbyDuration", settings.idulFitri.standbyDuration)
+                put("standbyDurationMinutes", settings.idulFitri.resolvedStandbyDurationMinutes())
+                put("repeatCount", settings.idulFitri.resolvedRepeatCount())
                 put("sholatDuration", settings.idulFitri.sholatDuration)
                 put("khutbahDuration", settings.idulFitri.khutbahDuration)
                 put("sholatMessage", settings.idulFitri.sholatMessage)
@@ -993,30 +996,19 @@ class KtorRemoteServer(
 
             putJsonObject("idulAdha") {
                 put("enabled", settings.idulAdha.enabled)
-                put("infoQurbanEnabled", settings.infoQurban.enabled)
                 put("khotib", settings.idulAdha.petugas.khotib)
                 put("imam", settings.idulAdha.petugas.imam)
                 put("bilal", settings.idulAdha.petugas.bilal)
                 put("fullscreenDuration", settings.idulAdha.fullscreenDuration)
                 put("standbyDuration", settings.idulAdha.standbyDuration)
+                put("standbyDurationMinutes", settings.idulAdha.resolvedStandbyDurationMinutes())
+                put("repeatCount", settings.idulAdha.resolvedRepeatCount())
                 put("sholatDuration", settings.idulAdha.sholatDuration)
                 put("khutbahDuration", settings.idulAdha.khutbahDuration)
                 put("sholatMessage", settings.idulAdha.sholatMessage)
                 put("khutbahMessage", settings.idulAdha.khutbahMessage)
                 putJsonArray("timeSlots") {
                     settings.idulAdha.timeSlots.forEach { slot ->
-                        addJsonObject {
-                            put("id", slot.id)
-                            put("startTime", slot.startTime)
-                            put("endTime", slot.endTime)
-                            put("enabled", slot.enabled)
-                        }
-                    }
-                }
-                put("infoQurbanFullscreenDuration", settings.infoQurban.fullscreenDuration)
-                put("infoQurbanStandbyDuration", settings.infoQurban.standbyDuration)
-                putJsonArray("infoQurbanTimeSlots") {
-                    settings.infoQurban.timeSlots.forEach { slot ->
                         addJsonObject {
                             put("id", slot.id)
                             put("startTime", slot.startTime)

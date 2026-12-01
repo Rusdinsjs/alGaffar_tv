@@ -328,32 +328,12 @@ fun MediaGallerySettingsTab(
         // ==================== RINGKASAN KELENGKAPAN MEDIA ====================
         HybridSectionCard(
             title = "Ringkasan Ketersediaan Galeri Media",
-            subtitle = "Pantau thumbnail dan status gambar latar untuk Tartil, Tarhim, Do'a Adzan, Khutbah/Ceramah, dan Pelaksanaan Sholat"
+            subtitle = "Pantau thumbnail dan status gambar latar untuk Do'a Adzan, Khutbah/Ceramah, dan Pelaksanaan Sholat (Mode Tartil & Tarhim diatur di menu Slideshow)"
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                MediaSummaryBadge(
-                    label = "TARTIL",
-                    value = if (media.tartilMediaType == "video") {
-                        if (media.tartilVideo.isNotBlank()) "Video Siap" else "Belum Ada Video"
-                    } else {
-                        "${media.tartilImages.size} Slide Gambar"
-                    },
-                    isReady = if (media.tartilMediaType == "video") media.tartilVideo.isNotBlank() else media.tartilImages.isNotEmpty(),
-                    modifier = Modifier.weight(1f)
-                )
-                MediaSummaryBadge(
-                    label = "TARHIM",
-                    value = if (media.tarhimMediaType == "video") {
-                        if (media.tarhimVideo.isNotBlank()) "Video Siap" else "Belum Ada Video"
-                    } else {
-                        "${media.tarhimImages.size} Slide Gambar"
-                    },
-                    isReady = if (media.tarhimMediaType == "video") media.tarhimVideo.isNotBlank() else media.tarhimImages.isNotEmpty(),
-                    modifier = Modifier.weight(1f)
-                )
                 MediaSummaryBadge(
                     label = "KHUTBAH & CERAMAH",
                     value = "$khutbahReadyCount / ${khutbahSlots.size} Latar Siap",
@@ -447,125 +427,7 @@ fun MediaGallerySettingsTab(
             )
         }
 
-        // ==================== 2. MEDIA TARTIL QUR'AN ====================
-        MultiSlideOrVideoMediaCard(
-            title = "Media Tartil Qur'an (Menjelang Tarhim)",
-            subtitle = "Pilih kumpulan slide gambar bergantian atau video tilawah saat state Tartil berlangsung",
-            mediaType = media.tartilMediaType,
-            images = media.tartilImages,
-            interval = media.tartilSlideInterval,
-            videoPath = media.tartilVideo,
-            assetsRootDir = actions.assetsRootDir,
-            onChangeMediaType = { mode ->
-                actions.onUpdateSettings { it.copy(media = it.media.copy(tartilMediaType = mode)) }
-            },
-            onUpdateInterval = { v ->
-                actions.onUpdateSettings { it.copy(media = it.media.copy(tartilSlideInterval = v)) }
-            },
-            onAddImage = {
-                actions.onPickImageAsset("tartil") { path ->
-                    actions.onUpdateSettings { prev ->
-                        prev.copy(media = prev.media.copy(tartilImages = prev.media.tartilImages + path))
-                    }
-                }
-            },
-            onMoveImage = { idx, delta ->
-                actions.onUpdateSettings { prev ->
-                    val list = prev.media.tartilImages.toMutableList()
-                    val target = idx + delta
-                    if (target in list.indices) {
-                        val item = list.removeAt(idx)
-                        list.add(target, item)
-                    }
-                    prev.copy(media = prev.media.copy(tartilImages = list))
-                }
-            },
-            onRemoveImage = { idx ->
-                confirmDelete(
-                    itemLabel = "slide gambar Tartil",
-                    detail = "Slide #${idx + 1}"
-                ) {
-                    actions.onUpdateSettings { prev ->
-                        prev.copy(
-                            media = prev.media.copy(
-                                tartilImages = prev.media.tartilImages.filterIndexed { i, _ -> i != idx }
-                            )
-                        )
-                    }
-                }
-            },
-            onPickVideo = {
-                actions.onPickVideoAsset { path, _ ->
-                    actions.onUpdateSettings { it.copy(media = it.media.copy(tartilVideo = path)) }
-                }
-            },
-            onRemoveVideo = {
-                confirmDelete(itemLabel = "video Tartil") {
-                    actions.onUpdateSettings { it.copy(media = it.media.copy(tartilVideo = "")) }
-                }
-            }
-        )
-
-        // ==================== 3. MEDIA TARHIM MENJELANG ADZAN ====================
-        MultiSlideOrVideoMediaCard(
-            title = "Media Tarhim Menjelang Adzan",
-            subtitle = "Pilih kumpulan slide gambar bergantian atau video tarhim saat state Tarhim berlangsung",
-            mediaType = media.tarhimMediaType,
-            images = media.tarhimImages,
-            interval = media.tarhimSlideInterval,
-            videoPath = media.tarhimVideo,
-            assetsRootDir = actions.assetsRootDir,
-            onChangeMediaType = { mode ->
-                actions.onUpdateSettings { it.copy(media = it.media.copy(tarhimMediaType = mode)) }
-            },
-            onUpdateInterval = { v ->
-                actions.onUpdateSettings { it.copy(media = it.media.copy(tarhimSlideInterval = v)) }
-            },
-            onAddImage = {
-                actions.onPickImageAsset("tarhim") { path ->
-                    actions.onUpdateSettings { prev ->
-                        prev.copy(media = prev.media.copy(tarhimImages = prev.media.tarhimImages + path))
-                    }
-                }
-            },
-            onMoveImage = { idx, delta ->
-                actions.onUpdateSettings { prev ->
-                    val list = prev.media.tarhimImages.toMutableList()
-                    val target = idx + delta
-                    if (target in list.indices) {
-                        val item = list.removeAt(idx)
-                        list.add(target, item)
-                    }
-                    prev.copy(media = prev.media.copy(tarhimImages = list))
-                }
-            },
-            onRemoveImage = { idx ->
-                confirmDelete(
-                    itemLabel = "slide gambar Tarhim",
-                    detail = "Slide #${idx + 1}"
-                ) {
-                    actions.onUpdateSettings { prev ->
-                        prev.copy(
-                            media = prev.media.copy(
-                                tarhimImages = prev.media.tarhimImages.filterIndexed { i, _ -> i != idx }
-                            )
-                        )
-                    }
-                }
-            },
-            onPickVideo = {
-                actions.onPickVideoAsset { path, _ ->
-                    actions.onUpdateSettings { it.copy(media = it.media.copy(tarhimVideo = path)) }
-                }
-            },
-            onRemoveVideo = {
-                confirmDelete(itemLabel = "video Tarhim") {
-                    actions.onUpdateSettings { it.copy(media = it.media.copy(tarhimVideo = "")) }
-                }
-            }
-        )
-
-        // ==================== 4. LATAR KHUTBAH & CERAMAH (4 SLOT) ====================
+        // ==================== 2. LATAR KHUTBAH & CERAMAH (4 SLOT) ====================
         HybridSectionCard(
             title = "Latar Khutbah & Ceramah ($khutbahReadyCount / ${khutbahSlots.size} Tersedia)",
             subtitle = "Gambar latar fullscreen untuk Khutbah Jum'at, Khutbah Idul Fitri, Khutbah Idul Adha, dan Ceramah Tarawih"

@@ -1752,8 +1752,8 @@
                     <button id="standbyEnabledBtn" class="toggle-btn" style="width:100%;margin-bottom:12px;" onclick="toggleRemoteFlag('standbyEnabledBtn')">Aktifkan Fullscreen Standby Slideshow</button>
                     <div class="grid-2">
                         <div class="form-group">
-                            <label>Durasi Layar Utama (Detik)</label>
-                            <input type="number" min="15" max="600" id="standbySlideDur" value="60">
+                            <label>Durasi Layar Utama (Menit)</label>
+                            <input type="number" min="1" max="30" id="standbySlideDur" value="1">
                         </div>
                         <div class="form-group">
                             <label>Jumlah Putaran Slide</label>
@@ -1928,12 +1928,12 @@
                 </div>
                 <div class="grid-2">
                     <div class="form-group">
-                        <label>Durasi Layar Penuh (Dtk)</label>
-                        <input type="number" min="10" max="300" step="5" id="fitriFullscreenDur" value="30">
+                        <label>Durasi Layar Utama (Menit)</label>
+                        <input type="number" min="1" max="30" step="1" id="fitriStandbyDur" value="1">
                     </div>
                     <div class="form-group">
-                        <label>Durasi Standby (Dtk)</label>
-                        <input type="number" min="10" max="300" step="5" id="fitriStandbyDur" value="30">
+                        <label>Jumlah Putaran Fullscreen</label>
+                        <input type="number" min="1" max="10" id="fitriRepeatCount" value="1">
                     </div>
                 </div>
                 <div class="grid-2">
@@ -1980,12 +1980,12 @@
                 </div>
                 <div class="grid-2">
                     <div class="form-group">
-                        <label>Durasi Layar Penuh (Dtk)</label>
-                        <input type="number" min="10" max="300" step="5" id="adhaFullscreenDur" value="30">
+                        <label>Durasi Layar Utama (Menit)</label>
+                        <input type="number" min="1" max="30" step="1" id="adhaStandbyDur" value="1">
                     </div>
                     <div class="form-group">
-                        <label>Durasi Standby (Dtk)</label>
-                        <input type="number" min="10" max="300" step="5" id="adhaStandbyDur" value="30">
+                        <label>Jumlah Putaran Fullscreen</label>
+                        <input type="number" min="1" max="10" id="adhaRepeatCount" value="1">
                     </div>
                 </div>
                 <div class="grid-2">
@@ -2012,26 +2012,6 @@
                 </div>
                 <div id="adhaTimeSlotsList" style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;"></div>
                 <button class="submit-btn" onclick="saveIdulAdhaPetugas()">💾 SIMPAN IDUL ADHA</button>
-
-                <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;">
-                <div style="font-size:13px;font-weight:800;color:var(--text-primary);margin-bottom:4px;">Jadwal &amp; Rotasi Info Qurban</div>
-                <div style="font-size:11px;color:var(--text-secondary);margin-bottom:8px;">Bergantian Layar Penuh Info Qurban ↔ Standby biasa (otomatis mengalah saat waktu sholat 5 waktu)</div>
-                <div class="grid-2">
-                    <div class="form-group">
-                        <label>Durasi Layar Penuh (Dtk)</label>
-                        <input type="number" min="10" max="300" step="5" id="qurbanFullscreenDur" value="30">
-                    </div>
-                    <div class="form-group">
-                        <label>Durasi Standby (Dtk)</label>
-                        <input type="number" min="10" max="300" step="5" id="qurbanStandbyDur" value="30">
-                    </div>
-                </div>
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0 6px;">
-                    <span style="font-size:12px;font-weight:700;color:var(--text-secondary);">Slot Jam Tayang Info Qurban</span>
-                    <button type="button" class="mini-btn on" onclick="addHolidayTimeSlot('qurban')">+ Tambah Slot</button>
-                </div>
-                <div id="qurbanTimeSlotsList" style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;"></div>
-                <button class="submit-btn secondary" onclick="saveInfoQurbanSchedule()">💾 SIMPAN JADWAL INFO QURBAN</button>
 
                 <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
@@ -3502,7 +3482,7 @@
                     if (npBtn && (!pendingUpdates['standbyNextPrayerBtn'] || (Date.now() - pendingUpdates['standbyNextPrayerBtn'] >= 2500))) {
                         npBtn.classList.toggle('on', sb.showNextPrayerCard !== false);
                     }
-                    setInputSafely('standbySlideDur', sb.slideDuration ?? 60);
+                    setInputSafely('standbySlideDur', sb.durationMainMinutes ?? Math.max(1, Math.ceil((sb.slideDuration ?? 60) / 60)));
                     setInputSafely('standbyRepeatCount', sb.repeatCount ?? 1);
                     setInputSafely('standbyNextThreshold', sb.nextPrayerThresholdMinutes ?? 30);
                 }
@@ -3543,8 +3523,8 @@
                     setInputSafely('fitriKhotib', status.idulFitri.khotib);
                     setInputSafely('fitriImam', status.idulFitri.imam);
                     setInputSafely('fitriBilal', status.idulFitri.bilal);
-                    setInputSafely('fitriFullscreenDur', status.idulFitri.fullscreenDuration ?? 30);
-                    setInputSafely('fitriStandbyDur', status.idulFitri.standbyDuration ?? 30);
+                    setInputSafely('fitriStandbyDur', status.idulFitri.standbyDurationMinutes ?? Math.max(1, Math.ceil((status.idulFitri.standbyDuration ?? 60) / 60)));
+                    setInputSafely('fitriRepeatCount', status.idulFitri.repeatCount ?? 1);
                     setInputSafely('fitriSholatDur', status.idulFitri.sholatDuration);
                     setInputSafely('fitriKhutbahDur', status.idulFitri.khutbahDuration);
                     setInputSafely('fitriSholatMsg', status.idulFitri.sholatMessage);
@@ -3556,17 +3536,13 @@
                     setInputSafely('adhaKhotib', status.idulAdha.khotib);
                     setInputSafely('adhaImam', status.idulAdha.imam);
                     setInputSafely('adhaBilal', status.idulAdha.bilal);
-                    setInputSafely('adhaFullscreenDur', status.idulAdha.fullscreenDuration ?? 30);
-                    setInputSafely('adhaStandbyDur', status.idulAdha.standbyDuration ?? 30);
+                    setInputSafely('adhaStandbyDur', status.idulAdha.standbyDurationMinutes ?? Math.max(1, Math.ceil((status.idulAdha.standbyDuration ?? 60) / 60)));
+                    setInputSafely('adhaRepeatCount', status.idulAdha.repeatCount ?? 1);
                     setInputSafely('adhaSholatDur', status.idulAdha.sholatDuration ?? 45);
                     setInputSafely('adhaKhutbahDur', status.idulAdha.khutbahDuration ?? 30);
                     setInputSafely('adhaSholatMsg', status.idulAdha.sholatMessage || '');
                     setInputSafely('adhaKhutbahMsg', status.idulAdha.khutbahMessage || '');
                     renderHolidayTimeSlots('adha', status.idulAdha.timeSlots || []);
-                    setInputSafely('qurbanFullscreenDur', status.idulAdha.infoQurbanFullscreenDuration ?? 30);
-                    setInputSafely('qurbanStandbyDur', status.idulAdha.infoQurbanStandbyDuration ?? 30);
-                    renderHolidayTimeSlots('qurban', status.idulAdha.infoQurbanTimeSlots || []);
-                    syncToggleFlag('toggle-info_qurban', !!status.idulAdha.infoQurbanEnabled);
                     renderQurbanGroups(status.idulAdha.qurbanGroups || []);
                 }
 
@@ -3952,9 +3928,11 @@
         function saveStandbySlideshow() {
             const enBtn = document.getElementById('standbyEnabledBtn');
             const npBtn = document.getElementById('standbyNextPrayerBtn');
+            const mins = Math.max(1, Math.min(30, parseInt(document.getElementById('standbySlideDur')?.value, 10) || 1));
             sendCommand('update_standby_slideshow', {
                 enabled: enBtn ? enBtn.classList.contains('on') : false,
-                slideDuration: parseInt(document.getElementById('standbySlideDur')?.value, 10) || 60,
+                durationMainMinutes: mins,
+                slideDuration: mins * 60,
                 repeatCount: parseInt(document.getElementById('standbyRepeatCount')?.value, 10) || 1,
                 showNextPrayerCard: npBtn ? npBtn.classList.contains('on') : true,
                 nextPrayerThresholdMinutes: parseInt(document.getElementById('standbyNextThreshold')?.value, 10) || 30
@@ -4125,12 +4103,14 @@
         function saveIdulFitri() {
             holidayTimeSlotsDirtyUntil.fitri = 0;
             holidayTimeSlotsSig.fitri = '';
+            const standbyMins = Math.max(1, Math.min(30, parseInt(document.getElementById('fitriStandbyDur')?.value, 10) || 1));
             sendCommand('update_idul_fitri', {
                 khotib: document.getElementById('fitriKhotib')?.value.trim(),
                 imam: document.getElementById('fitriImam')?.value.trim(),
                 bilal: document.getElementById('fitriBilal')?.value.trim(),
-                fullscreenDuration: parseInt(document.getElementById('fitriFullscreenDur')?.value, 10) || 30,
-                standbyDuration: parseInt(document.getElementById('fitriStandbyDur')?.value, 10) || 30,
+                standbyDurationMinutes: standbyMins,
+                standbyDuration: standbyMins * 60,
+                repeatCount: Math.max(1, Math.min(10, parseInt(document.getElementById('fitriRepeatCount')?.value, 10) || 1)),
                 sholatDuration: parseInt(document.getElementById('fitriSholatDur')?.value, 10) || 45,
                 khutbahDuration: parseInt(document.getElementById('fitriKhutbahDur')?.value, 10) || 30,
                 sholatMessage: document.getElementById('fitriSholatMsg')?.value.trim(),
@@ -4139,39 +4119,23 @@
             }, '✅ Pengaturan Idul Fitri disimpan!');
         }
 
-        function toggleInfoQurban() {
-            const btn = document.getElementById('toggle-info_qurban');
-            const next = !(btn?.classList.contains('on'));
-            pendingUpdates['toggle-info_qurban'] = Date.now();
-            btn?.classList.toggle('on', next);
-            sendCommand('update_idul_adha', { infoQurbanEnabled: next }, `Info Qurban ${next ? 'Aktif' : 'Nonaktif'}`);
-        }
-
         function saveIdulAdhaPetugas() {
             holidayTimeSlotsDirtyUntil.adha = 0;
             holidayTimeSlotsSig.adha = '';
+            const standbyMins = Math.max(1, Math.min(30, parseInt(document.getElementById('adhaStandbyDur')?.value, 10) || 1));
             sendCommand('update_idul_adha', {
                 khotib: document.getElementById('adhaKhotib')?.value.trim(),
                 imam: document.getElementById('adhaImam')?.value.trim(),
                 bilal: document.getElementById('adhaBilal')?.value.trim(),
-                fullscreenDuration: parseInt(document.getElementById('adhaFullscreenDur')?.value, 10) || 30,
-                standbyDuration: parseInt(document.getElementById('adhaStandbyDur')?.value, 10) || 30,
+                standbyDurationMinutes: standbyMins,
+                standbyDuration: standbyMins * 60,
+                repeatCount: Math.max(1, Math.min(10, parseInt(document.getElementById('adhaRepeatCount')?.value, 10) || 1)),
                 sholatDuration: parseInt(document.getElementById('adhaSholatDur')?.value, 10) || 45,
                 khutbahDuration: parseInt(document.getElementById('adhaKhutbahDur')?.value, 10) || 30,
                 sholatMessage: document.getElementById('adhaSholatMsg')?.value.trim(),
                 khutbahMessage: document.getElementById('adhaKhutbahMsg')?.value.trim(),
                 timeSlots: holidayTimeSlotsCache.adha || []
             }, '✅ Pengaturan Idul Adha disimpan!');
-        }
-
-        function saveInfoQurbanSchedule() {
-            holidayTimeSlotsDirtyUntil.qurban = 0;
-            holidayTimeSlotsSig.qurban = '';
-            sendCommand('update_idul_adha', {
-                infoQurbanFullscreenDuration: parseInt(document.getElementById('qurbanFullscreenDur')?.value, 10) || 30,
-                infoQurbanStandbyDuration: parseInt(document.getElementById('qurbanStandbyDur')?.value, 10) || 30,
-                infoQurbanTimeSlots: holidayTimeSlotsCache.qurban || []
-            }, '✅ Jadwal & Rotasi Info Qurban disimpan!');
         }
 
         const MAX_QURBAN_MEMBERS = 7;

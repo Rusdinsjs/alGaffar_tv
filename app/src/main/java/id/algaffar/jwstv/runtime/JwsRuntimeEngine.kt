@@ -1522,7 +1522,16 @@ class JwsRuntimeEngine(
                     )
                     updateSettings { prev ->
                         val updatedGroups = appendSlidesToGroup(prev.slideGroups, targetGroupId, listOf(newSlide))
-                        prev.copy(slideGroups = updatedGroups, slides = updatedGroups.flatMap { it.slides })
+                        val updatedStates = prev.stateSlideshows.toMutableMap()
+                        listOf("standby", "standby_slideshow").forEach { key ->
+                            val cur = updatedStates[key] ?: id.algaffar.jwstv.domain.model.StateSlideshowConfig(stateKey = key)
+                            updatedStates[key] = cur.copy(slideIds = (cur.slideIds + newSlide.id).distinct())
+                        }
+                        prev.copy(
+                            slides = (prev.slides + newSlide).distinctBy { it.id },
+                            slideGroups = updatedGroups,
+                            stateSlideshows = updatedStates
+                        )
                     }
                     "Poster '$title' berhasil ditambahkan (${MediaStorageManager.formatByteSize(saved.savedBytes)})!"
                 }
@@ -1550,7 +1559,16 @@ class JwsRuntimeEngine(
                     )
                     updateSettings { prev ->
                         val updatedGroups = appendSlidesToGroup(prev.slideGroups, targetGroupId, listOf(newSlide))
-                        prev.copy(slideGroups = updatedGroups, slides = updatedGroups.flatMap { it.slides })
+                        val updatedStates = prev.stateSlideshows.toMutableMap()
+                        listOf("standby", "standby_slideshow").forEach { key ->
+                            val cur = updatedStates[key] ?: id.algaffar.jwstv.domain.model.StateSlideshowConfig(stateKey = key)
+                            updatedStates[key] = cur.copy(slideIds = (cur.slideIds + newSlide.id).distinct())
+                        }
+                        prev.copy(
+                            slides = (prev.slides + newSlide).distinctBy { it.id },
+                            slideGroups = updatedGroups,
+                            stateSlideshows = updatedStates
+                        )
                     }
                     "Video slide '$title' berhasil ditambahkan (${MediaStorageManager.formatByteSize(saved.savedBytes)})!"
                 }
@@ -2575,16 +2593,20 @@ class JwsRuntimeEngine(
 
                 "update_standby_slideshow" -> {
                     val enabled = payload.booleanArg("enabled")
-                    val slideDuration = payload.intArg("slideDuration")?.coerceIn(5, 600)
+                    val durationMainMinutes = payload.intArg("durationMainMinutes")?.coerceIn(1, 60)
+                    val slideDuration = payload.intArg("slideDuration")?.coerceIn(5, 3600)
                     val repeatCount = payload.intArg("repeatCount")?.coerceIn(1, 10)
                     val showNextPrayerCard = payload.booleanArg("showNextPrayerCard")
                     val nextPrayerThreshold = payload.intArg("nextPrayerThresholdMinutes")?.coerceIn(5, 120)
                     updateSettings { prev ->
                         val s = prev.standbySlideshow
+                        val resolvedMinutes = durationMainMinutes
+                            ?: slideDuration?.let { ((it + 59) / 60).coerceIn(1, 60) }
                         prev.copy(
                             standbySlideshow = s.copy(
                                 enabled = enabled ?: s.enabled,
-                                durationMain = slideDuration ?: s.durationMain,
+                                durationMain = durationMainMinutes?.times(60) ?: slideDuration ?: s.durationMain,
+                                durationMainMinutes = resolvedMinutes ?: s.durationMainMinutes,
                                 repeatCount = repeatCount ?: s.repeatCount,
                                 showNextPrayerCard = showNextPrayerCard ?: s.showNextPrayerCard,
                                 nextPrayerThresholdMinutes = nextPrayerThreshold ?: s.nextPrayerThresholdMinutes
@@ -2769,7 +2791,9 @@ class JwsRuntimeEngine(
                     val imam = payload.rawStringArg("imam")
                     val bilal = payload.rawStringArg("bilal")
                     val fullscreenDuration = payload.intArg("fullscreenDuration")?.coerceIn(10, 300)
-                    val standbyDuration = payload.intArg("standbyDuration")?.coerceIn(10, 300)
+                    val standbyDuration = payload.intArg("standbyDuration")?.coerceIn(10, 3600)
+                    val standbyDurationMinutes = payload.intArg("standbyDurationMinutes")?.coerceIn(1, 60)
+                    val repeatCount = payload.intArg("repeatCount")?.coerceIn(1, 10)
                     val sholatDuration = payload.intArg("sholatDuration")?.coerceIn(10, 90)
                     val khutbahDuration = payload.intArg("khutbahDuration")?.coerceIn(10, 60)
                     val sholatMessage = payload.rawStringArg("sholatMessage")
@@ -2777,11 +2801,15 @@ class JwsRuntimeEngine(
                     val timeSlots = payload.timeSlotsArg("timeSlots")
                     updateSettings { prev ->
                         val f = prev.idulFitri
+                        val resolvedMinutes = standbyDurationMinutes
+                            ?: standbyDuration?.let { ((it + 59) / 60).coerceIn(1, 60) }
                         prev.copy(
                             idulFitri = f.copy(
                                 enabled = enabled ?: f.enabled,
                                 fullscreenDuration = fullscreenDuration ?: f.fullscreenDuration,
-                                standbyDuration = standbyDuration ?: f.standbyDuration,
+                                standbyDuration = standbyDurationMinutes?.times(60) ?: standbyDuration ?: f.standbyDuration,
+                                standbyDurationMinutes = resolvedMinutes ?: f.standbyDurationMinutes,
+                                repeatCount = repeatCount ?: f.repeatCount,
                                 sholatDuration = sholatDuration ?: f.sholatDuration,
                                 khutbahDuration = khutbahDuration ?: f.khutbahDuration,
                                 sholatMessage = sholatMessage ?: f.sholatMessage,
@@ -2795,21 +2823,18 @@ class JwsRuntimeEngine(
 
                 "update_idul_adha" -> {
                     val enabled = payload.booleanArg("enabled")
-                    val infoQurbanEnabled = payload.booleanArg("infoQurbanEnabled")
                     val khotib = payload.rawStringArg("khotib")
                     val imam = payload.rawStringArg("imam")
                     val bilal = payload.rawStringArg("bilal")
                     val fullscreenDuration = payload.intArg("fullscreenDuration")?.coerceIn(10, 300)
-                    val standbyDuration = payload.intArg("standbyDuration")?.coerceIn(10, 300)
+                    val standbyDuration = payload.intArg("standbyDuration")?.coerceIn(10, 3600)
+                    val standbyDurationMinutes = payload.intArg("standbyDurationMinutes")?.coerceIn(1, 60)
+                    val repeatCount = payload.intArg("repeatCount")?.coerceIn(1, 10)
                     val sholatDuration = payload.intArg("sholatDuration")?.coerceIn(10, 90)
                     val khutbahDuration = payload.intArg("khutbahDuration")?.coerceIn(10, 60)
                     val sholatMessage = payload.rawStringArg("sholatMessage")
                     val khutbahMessage = payload.rawStringArg("khutbahMessage")
                     val timeSlots = payload.timeSlotsArg("timeSlots")
-
-                    val infoQurbanFullscreenDuration = payload.intArg("infoQurbanFullscreenDuration")?.coerceIn(10, 300)
-                    val infoQurbanStandbyDuration = payload.intArg("infoQurbanStandbyDuration")?.coerceIn(10, 300)
-                    val infoQurbanTimeSlots = payload.timeSlotsArg("infoQurbanTimeSlots")
 
                     // Full CRUD payloads for Tabbed Qurban Groups (max 7 members per group)
                     val createGroup = payload.booleanArg("createGroup") == true
@@ -2838,7 +2863,6 @@ class JwsRuntimeEngine(
 
                     updateSettings { prev ->
                         val a = prev.idulAdha
-                        val q = prev.infoQurban
                         var groups = a.qurbanGroups
                         if (!deleteGroupId.isNullOrBlank()) {
                             groups = id.algaffar.jwstv.domain.model.QurbanGroup.deleteGroup(groups, deleteGroupId)
@@ -2890,11 +2914,15 @@ class JwsRuntimeEngine(
                                 groups = updated
                             }
                         }
+                        val resolvedMinutes = standbyDurationMinutes
+                            ?: standbyDuration?.let { ((it + 59) / 60).coerceIn(1, 60) }
                         prev.copy(
                             idulAdha = a.copy(
                                 enabled = enabled ?: a.enabled,
                                 fullscreenDuration = fullscreenDuration ?: a.fullscreenDuration,
-                                standbyDuration = standbyDuration ?: a.standbyDuration,
+                                standbyDuration = standbyDurationMinutes?.times(60) ?: standbyDuration ?: a.standbyDuration,
+                                standbyDurationMinutes = resolvedMinutes ?: a.standbyDurationMinutes,
+                                repeatCount = repeatCount ?: a.repeatCount,
                                 sholatDuration = sholatDuration ?: a.sholatDuration,
                                 khutbahDuration = khutbahDuration ?: a.khutbahDuration,
                                 sholatMessage = sholatMessage ?: a.sholatMessage,
@@ -2902,12 +2930,6 @@ class JwsRuntimeEngine(
                                 timeSlots = timeSlots ?: a.timeSlots,
                                 petugas = a.petugas.copy(khotib = khotib ?: a.petugas.khotib, imam = imam ?: a.petugas.imam, bilal = bilal ?: a.petugas.bilal),
                                 qurbanGroups = groups
-                            ),
-                            infoQurban = q.copy(
-                                enabled = infoQurbanEnabled ?: q.enabled,
-                                fullscreenDuration = infoQurbanFullscreenDuration ?: q.fullscreenDuration,
-                                standbyDuration = infoQurbanStandbyDuration ?: q.standbyDuration,
-                                timeSlots = infoQurbanTimeSlots ?: q.timeSlots
                             )
                         )
                     }

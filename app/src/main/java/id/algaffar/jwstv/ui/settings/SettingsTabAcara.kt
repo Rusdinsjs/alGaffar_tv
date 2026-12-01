@@ -849,23 +849,31 @@ fun IdulFitriSettingsTab(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 HybridNumberStepper(
-                    label = "Durasi Layar Penuh",
-                    value = fitri.fullscreenDuration,
-                    onValueChange = { v -> actions.onUpdateSettings { prev -> prev.copy(idulFitri = prev.idulFitri.copy(fullscreenDuration = v)) } },
-                    min = 10,
-                    max = 300,
-                    step = 5,
-                    unit = "dtk",
+                    label = "Durasi Layar Utama",
+                    value = fitri.resolvedStandbyDurationMinutes(),
+                    onValueChange = { v ->
+                        actions.onUpdateSettings { prev ->
+                            prev.copy(
+                                idulFitri = prev.idulFitri.copy(
+                                    standbyDurationMinutes = v,
+                                    standbyDuration = v * 60
+                                )
+                            )
+                        }
+                    },
+                    min = 1,
+                    max = 30,
+                    step = 1,
+                    unit = "mnt",
                     modifier = Modifier.weight(1f)
                 )
                 HybridNumberStepper(
-                    label = "Durasi Standby",
-                    value = fitri.standbyDuration,
-                    onValueChange = { v -> actions.onUpdateSettings { prev -> prev.copy(idulFitri = prev.idulFitri.copy(standbyDuration = v)) } },
-                    min = 10,
-                    max = 300,
-                    step = 5,
-                    unit = "dtk",
+                    label = "Jumlah Putaran Fullscreen",
+                    value = fitri.resolvedRepeatCount(),
+                    onValueChange = { v -> actions.onUpdateSettings { prev -> prev.copy(idulFitri = prev.idulFitri.copy(repeatCount = v)) } },
+                    min = 1,
+                    max = 10,
+                    unit = "putaran",
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -954,23 +962,31 @@ fun IdulAdhaSettingsTab(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 HybridNumberStepper(
-                    label = "Durasi Layar Penuh",
-                    value = adha.fullscreenDuration,
-                    onValueChange = { v -> actions.onUpdateSettings { prev -> prev.copy(idulAdha = prev.idulAdha.copy(fullscreenDuration = v)) } },
-                    min = 10,
-                    max = 300,
-                    step = 5,
-                    unit = "dtk",
+                    label = "Durasi Layar Utama",
+                    value = adha.resolvedStandbyDurationMinutes(),
+                    onValueChange = { v ->
+                        actions.onUpdateSettings { prev ->
+                            prev.copy(
+                                idulAdha = prev.idulAdha.copy(
+                                    standbyDurationMinutes = v,
+                                    standbyDuration = v * 60
+                                )
+                            )
+                        }
+                    },
+                    min = 1,
+                    max = 30,
+                    step = 1,
+                    unit = "mnt",
                     modifier = Modifier.weight(1f)
                 )
                 HybridNumberStepper(
-                    label = "Durasi Standby",
-                    value = adha.standbyDuration,
-                    onValueChange = { v -> actions.onUpdateSettings { prev -> prev.copy(idulAdha = prev.idulAdha.copy(standbyDuration = v)) } },
-                    min = 10,
-                    max = 300,
-                    step = 5,
-                    unit = "dtk",
+                    label = "Jumlah Putaran Fullscreen",
+                    value = adha.resolvedRepeatCount(),
+                    onValueChange = { v -> actions.onUpdateSettings { prev -> prev.copy(idulAdha = prev.idulAdha.copy(repeatCount = v)) } },
+                    min = 1,
+                    max = 10,
+                    unit = "putaran",
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -1036,57 +1052,6 @@ fun IdulAdhaSettingsTab(
             slots = adha.timeSlots,
             actions = actions,
             onUpdateSlots = { updated -> actions.onUpdateSettings { prev -> prev.copy(idulAdha = prev.idulAdha.copy(timeSlots = updated)) } }
-        )
-    }
-}
-
-@Composable
-fun InfoQurbanScheduleSettingsTab(
-    settings: AppStateSettings,
-    actions: SettingsActions
-) {
-    val qurban = settings.infoQurban
-
-    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        HybridSectionCard(
-            title = "Rotasi Tayang Info Qurban",
-            subtitle = "Selama slot jam aktif (di luar waktu sholat 5 waktu), TV bergantian Layar Penuh Info Qurban ↔ Standby biasa"
-        ) {
-            HybridToggleRow(
-                label = "Aktifkan Info Qurban",
-                checked = qurban.enabled,
-                onCheckedChange = { v -> actions.onUpdateSettings { prev -> prev.copy(infoQurban = prev.infoQurban.copy(enabled = v)) } }
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                HybridNumberStepper(
-                    label = "Durasi Layar Penuh",
-                    value = qurban.fullscreenDuration,
-                    onValueChange = { v -> actions.onUpdateSettings { prev -> prev.copy(infoQurban = prev.infoQurban.copy(fullscreenDuration = v)) } },
-                    min = 10,
-                    max = 300,
-                    step = 5,
-                    unit = "dtk",
-                    modifier = Modifier.weight(1f)
-                )
-                HybridNumberStepper(
-                    label = "Durasi Standby",
-                    value = qurban.standbyDuration,
-                    onValueChange = { v -> actions.onUpdateSettings { prev -> prev.copy(infoQurban = prev.infoQurban.copy(standbyDuration = v)) } },
-                    min = 10,
-                    max = 300,
-                    step = 5,
-                    unit = "dtk",
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        TimeSlotListCard(
-            title = "Slot Jam Tayang Info Qurban (${qurban.timeSlots.size} Slot)",
-            subtitle = "Otomatis mengalah saat masuk waktu sholat 5 waktu (Tartil/Tarhim/Adzan/Iqomah/Sholat) & tidak masuk tahap Sholat Ied",
-            slots = qurban.timeSlots,
-            actions = actions,
-            onUpdateSlots = { updated -> actions.onUpdateSettings { prev -> prev.copy(infoQurban = prev.infoQurban.copy(timeSlots = updated)) } }
         )
     }
 }
@@ -2784,10 +2749,9 @@ fun HariRayaAndQurbanSettingsTab(
     settings: AppStateSettings,
     actions: SettingsActions
 ) {
-    var activeDrawer by remember { mutableStateOf<String?>(null) } // "fitri" | "adha" | "qurban" | "qurban_schedule"
+    var activeDrawer by remember { mutableStateOf<String?>(null) } // "fitri" | "adha" | "qurban"
     val fitri = settings.idulFitri
     val adha = settings.idulAdha
-    val qurban = settings.infoQurban
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         HybridSectionCard(
@@ -2802,7 +2766,7 @@ fun HariRayaAndQurbanSettingsTab(
             if (fitri.enabled) {
                 HybridNavigationRow(
                     label = "Petugas, Durasi & Slot Jam Idul Fitri",
-                    description = "Khotib: ${fitri.petugas.khotib.ifBlank { "-" }}  •  ${fitri.timeSlots.size} Slot  •  Rotasi ${fitri.fullscreenDuration}d/${fitri.standbyDuration}d",
+                    description = "Khotib: ${fitri.petugas.khotib.ifBlank { "-" }}  •  ${fitri.timeSlots.size} Slot  •  Rotasi ${fitri.resolvedStandbyDurationMinutes()}m/${fitri.resolvedRepeatCount()}x",
                     valueSummary = "Kelola Idul Fitri",
                     icon = Icons.Default.Event,
                     accentBadgeColor = Color(0xFFFBBF24),
@@ -2812,36 +2776,17 @@ fun HariRayaAndQurbanSettingsTab(
         }
 
         HybridSectionCard(
-            title = "Mode Hari Raya Idul Adha & Info Qurban",
-            subtitle = "Info Qurban terjadwal (mengalah saat sholat 5 waktu), kelompok peserta Qurban & petugas sholat Ied"
+            title = "Mode Hari Raya Idul Adha & Daftar Qurban",
+            subtitle = "Kelompok peserta Qurban (untuk Slide Daftar Qurban & Idul Adha) serta petugas & jadwal sholat Ied"
         ) {
-            HybridToggleRow(
-                label = "Aktifkan Info Qurban",
-                checked = qurban.enabled,
-                onCheckedChange = { v ->
-                    actions.onUpdateSettings { prev ->
-                        prev.copy(infoQurban = prev.infoQurban.copy(enabled = v))
-                    }
-                }
+            HybridNavigationRow(
+                label = "Kelompok Peserta Qurban",
+                description = "Input & kelola daftar kelompok peserta hewan Qurban (Slide Daftar Qurban di Area Slide / Fullscreen)",
+                valueSummary = "${adha.qurbanGroups.size} Kelompok",
+                icon = Icons.Default.Groups,
+                accentBadgeColor = Color(0xFFFBBF24),
+                onClick = { activeDrawer = "qurban" }
             )
-            if (qurban.enabled) {
-                HybridNavigationRow(
-                    label = "Kelompok Peserta Qurban",
-                    description = "Input & kelola daftar kelompok peserta hewan Qurban (Slide System Daftar Qurban / Mode Info Qurban)",
-                    valueSummary = "${adha.qurbanGroups.size} Kelompok",
-                    icon = Icons.Default.Groups,
-                    accentBadgeColor = Color(0xFFFBBF24),
-                    onClick = { activeDrawer = "qurban" }
-                )
-                HybridNavigationRow(
-                    label = "Jadwal & Rotasi Tayang Info Qurban",
-                    description = "Bergantian Layar Penuh Info Qurban ↔ Standby biasa di luar waktu sholat 5 waktu  •  Rotasi ${qurban.fullscreenDuration}d/${qurban.standbyDuration}d",
-                    valueSummary = "${qurban.timeSlots.count { it.enabled }} Slot Aktif",
-                    icon = Icons.Default.Schedule,
-                    accentBadgeColor = Color(0xFFFBBF24),
-                    onClick = { activeDrawer = "qurban_schedule" }
-                )
-            }
             HybridToggleRow(
                 label = "Aktifkan Mode Hari Raya Idul Adha",
                 checked = adha.enabled,
@@ -2854,7 +2799,7 @@ fun HariRayaAndQurbanSettingsTab(
             if (adha.enabled) {
                 HybridNavigationRow(
                     label = "Petugas, Durasi & Slot Jam Idul Adha",
-                    description = "Khotib: ${adha.petugas.khotib.ifBlank { "-" }}  •  ${adha.timeSlots.size} Slot  •  Rotasi ${adha.fullscreenDuration}d/${adha.standbyDuration}d",
+                    description = "Khotib: ${adha.petugas.khotib.ifBlank { "-" }}  •  ${adha.timeSlots.size} Slot  •  Rotasi ${adha.resolvedStandbyDurationMinutes()}m/${adha.resolvedRepeatCount()}x",
                     valueSummary = "Kelola Idul Adha",
                     icon = Icons.Default.Event,
                     accentBadgeColor = Color(0xFFFBBF24),
@@ -2893,16 +2838,6 @@ fun HariRayaAndQurbanSettingsTab(
                 onDismiss = { activeDrawer = null }
             ) {
                 QurbanGroupsSettingsTab(settings, actions)
-            }
-        }
-        "qurban_schedule" -> {
-            HybridSideDrawer(
-                title = "Jadwal & Rotasi Info Qurban",
-                subtitle = "Slot jam & durasi rotasi Layar Penuh Info Qurban ↔ Standby biasa",
-                accentColor = Color(0xFFFBBF24),
-                onDismiss = { activeDrawer = null }
-            ) {
-                InfoQurbanScheduleSettingsTab(settings, actions)
             }
         }
     }

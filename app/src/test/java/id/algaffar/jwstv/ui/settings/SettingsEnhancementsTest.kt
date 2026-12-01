@@ -13,6 +13,7 @@ import id.algaffar.jwstv.domain.model.ScreenTextsSettings
 import id.algaffar.jwstv.domain.model.SlideGlobalConfig
 import id.algaffar.jwstv.domain.model.SlideItem
 import id.algaffar.jwstv.domain.model.SlideTextStyle
+import id.algaffar.jwstv.domain.model.SlideshowDisplayArea
 import id.algaffar.jwstv.domain.model.SlideshowGroup
 import id.algaffar.jwstv.domain.model.SlideshowTargetState
 import id.algaffar.jwstv.domain.model.StandbySlideshowSettings
@@ -215,11 +216,19 @@ class SettingsEnhancementsTest {
         // 4. Multi-state filtering & MediaStorageManager protection
         val settings = AppStateSettings(
             floatingOverlays = overlays,
+            slides = group.slides,
             slideGroups = listOf(group),
+            stateSlideshows = mapOf(
+                SlideshowTargetState.STANDBY.key to id.algaffar.jwstv.domain.model.StateSlideshowConfig(
+                    stateKey = SlideshowTargetState.STANDBY.key,
+                    enabled = true,
+                    slideIds = listOf("s1", "s2", "s3")
+                )
+            ),
             standbySlideshow = StandbySlideshowSettings(enabled = true, durationMain = 60, repeatCount = 1)
         )
-        assertEquals(1, settings.resolveConfiguredGroupsForState(SlideshowTargetState.STANDBY).size)
-        assertEquals(1, settings.resolveConfiguredGroupsForState(SlideshowTargetState.STANDBY_SLIDESHOW).size)
+        assertEquals(1, settings.resolveConfiguredGroupsForState(SlideshowTargetState.STANDBY, id.algaffar.jwstv.domain.model.SlideshowDisplayArea.SLIDESHOW_BOX).size)
+        assertEquals(1, settings.resolveConfiguredGroupsForState(SlideshowTargetState.STANDBY, id.algaffar.jwstv.domain.model.SlideshowDisplayArea.FULLSCREEN).size)
         assertEquals(1, settings.resolveConfiguredGroupsForState(SlideshowTargetState.WAKTU_JUMAT).size)
         assertEquals(0, settings.resolveConfiguredGroupsForState(SlideshowTargetState.TARAWIH).size)
         assertEquals(1, settings.resolveConfiguredGroupsForState(SlideshowTargetState.IDUL_FITRI).size)
