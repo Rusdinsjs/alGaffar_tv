@@ -84,7 +84,7 @@ private fun contrastRatio(c1: Color, c2: Color): Float {
  * Picks [preferred] when it already achieves WCAG AA (>= 4.5:1) contrast against [background];
  * otherwise selects the highest-contrast candidate so text remains legible across all themes.
  */
-private fun contrastTextColor(
+internal fun contrastTextColor(
     background: Color,
     preferred: Color,
     fallbackAlt: Color

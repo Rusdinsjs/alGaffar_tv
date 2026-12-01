@@ -1,5 +1,12 @@
 package id.algaffar.jwstv.ui.screens.standby
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,24 +24,30 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -49,8 +62,11 @@ import id.algaffar.jwstv.domain.model.OnlineFinanceSettings
 import id.algaffar.jwstv.domain.model.SlideshowGroup
 import id.algaffar.jwstv.domain.model.StateSlideshowConfig
 import id.algaffar.jwstv.ui.JwsRuntimeSnapshot
+import id.algaffar.jwstv.ui.settings.ResolvedMediaPreview
 import id.algaffar.jwstv.ui.settings.resolveMediaPreview
 import id.algaffar.jwstv.ui.theme.LocalJwsTheme
+import id.algaffar.jwstv.ui.theme.LocalPerformanceMode
+import kotlinx.coroutines.delay
 import java.io.File
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -590,22 +606,15 @@ fun SingleQrHudCard(
     onlineFinance: OnlineFinanceSettings,
     brandName: String,
     assetsRootDir: File?,
+    isFullscreen: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalJwsTheme.current
-    val badgeTitle = if (isFinance) "QR KAS ONLINE" else "QR INFAQ MASJID"
+    val isPerformanceMode = LocalPerformanceMode.current
     val label = if (isFinance) {
         onlineFinance.qrLabel.ifBlank { "Laporan Keuangan Online" }
     } else {
         masjidQr.label.ifBlank { "Infaq & Sedekah Digital" }
-    }
-    val subtitle = if (isFinance) {
-        "Scan mutasi kas ${brandName.ifBlank { "Masjid" }}"
-    } else {
-        listOf(masjidQr.bankName, masjidQr.nomorRekening)
-            .filter { it.isNotBlank() }
-            .joinToString(" • ")
-            .ifBlank { "Scan QRIS / E-Wallet" }
     }
     val payload = if (isFinance) {
         onlineFinance.reportUrl.ifBlank { onlineFinance.sheetUrl }
@@ -618,83 +627,84 @@ fun SingleQrHudCard(
     val resolvedCustomQr = remember(customQrPath, assetsRootDir) {
         if (customQrPath.isBlank()) null else resolveMediaPreview(customQrPath, assetsRootDir)
     }
-    val qrBitmap = remember(payload) {
-        generateQrBitmap(payload, 220)
+    val qrBitmap = remember(payload, resolvedCustomQr) {
+        if (resolvedCustomQr != null) null else generateQrBitmap(payload, 240)
     }
-    val accentColor = if (isFinance) Color(0xFF38BDF8) else palette.accent
+    val accentColor = if (isFinance) palette.accent else palette.accentSecondary
+    val qrBoxSize = if (isFullscreen) 104.dp else 88.dp
 
-    Row(
+    Column(
         modifier = modifier
-            .widthIn(min = 270.dp, max = 380.dp)
+            .width(if (isFullscreen) 168.dp else 144.dp)
+            .then(
+                if (isPerformanceMode) Modifier
+                else Modifier.shadow(elevation = 14.dp, shape = RoundedCornerShape(18.dp))
+            )
             .clip(RoundedCornerShape(18.dp))
-            .background(palette.bgCard.copy(alpha = 0.94f))
-            .border(1.5.dp, accentColor.copy(alpha = 0.72f), RoundedCornerShape(18.dp))
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+            .background(palette.bgPrimary.copy(alpha = 0.93f))
+            .border(2.dp, accentColor, RoundedCornerShape(18.dp))
+            .padding(if (isFullscreen) 14.dp else 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(if (isFullscreen) 10.dp else 8.dp)
     ) {
+        // Baris 1: QR
         Box(
             modifier = Modifier
-                .size(86.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .size(qrBoxSize)
+                .clip(RoundedCornerShape(10.dp))
                 .background(Color.White)
-                .padding(5.dp),
+                .padding(4.dp),
             contentAlignment = Alignment.Center
         ) {
-            when {
-                resolvedCustomQr != null -> {
-                    AsyncImage(
-                        model = resolvedCustomQr,
-                        contentDescription = label,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(76.dp)
-                    )
-                }
-                qrBitmap != null -> {
-                    Image(
-                        bitmap = qrBitmap.asImageBitmap(),
-                        contentDescription = label,
-                        modifier = Modifier.size(76.dp)
-                    )
-                }
-                else -> {
-                    Icon(
-                        imageVector = Icons.Default.QrCode2,
-                        contentDescription = null,
-                        tint = Color.Black,
-                        modifier = Modifier.size(48.dp)
-                    )
+            when (resolvedCustomQr) {
+                is ResolvedMediaPreview.CoilModel -> AsyncImage(
+                    model = resolvedCustomQr.model,
+                    contentDescription = label,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(qrBoxSize)
+                )
+                is ResolvedMediaPreview.DecodedBitmap -> Image(
+                    bitmap = resolvedCustomQr.bitmap,
+                    contentDescription = label,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(qrBoxSize)
+                )
+                null -> {
+                    if (qrBitmap != null) {
+                        Image(
+                            bitmap = qrBitmap.asImageBitmap(),
+                            contentDescription = label,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(qrBoxSize)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (isFinance) Icons.Default.AccountBalanceWallet else Icons.Default.QrCode2,
+                            contentDescription = null,
+                            tint = Color.Black,
+                            modifier = Modifier.size(56.dp)
+                        )
+                    }
                 }
             }
         }
-        Column(
-            modifier = Modifier.weight(1f, fill = false),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            Text(
-                text = badgeTitle,
-                color = accentColor,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 0.8.sp,
-                maxLines = 1
-            )
-            Text(
-                text = label,
-                color = palette.textPrimary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                color = palette.textSecondary,
-                fontSize = 12.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+
+        // Baris 2: Label
+        val cardTextColor = contrastTextColor(
+            background = palette.bgPrimary,
+            preferred = palette.textPrimary,
+            fallbackAlt = palette.accent
+        )
+        Text(
+            text = label,
+            color = cardTextColor,
+            fontSize = if (isFullscreen) 15.sp else 13.sp,
+            fontWeight = FontWeight.ExtraBold,
+            lineHeight = if (isFullscreen) 19.sp else 17.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -717,9 +727,42 @@ fun BoxScope.StateHudOverlay(
     isCompactContainer: Boolean = false
 ) {
     val settings = snapshot.settings
-    val availableWidgets = remember(
+    val isPerformanceMode = LocalPerformanceMode.current
+    val normalizedHuds = remember(stateConfig) { stateConfig.normalizedHudItems() }
+    val visibleQrWidgets = remember(
+        normalizedHuds,
         settings.masjidQr.enabled,
-        settings.onlineFinance.enabled,
+        settings.onlineFinance.enabled
+    ) {
+        normalizedHuds
+            .filter { item ->
+                item.visible && (
+                    (item.widgetType == HudWidgetType.QR_INFAQ && settings.masjidQr.enabled) ||
+                        (item.widgetType == HudWidgetType.QR_FINANCE && settings.onlineFinance.enabled)
+                    )
+            }
+            .sortedWith(
+                compareBy<HudItemConfig> { it.normalizedPriority }
+                    .thenBy { it.widgetType?.ordinal ?: Int.MAX_VALUE }
+            )
+            .mapNotNull { it.widgetType }
+            .distinct()
+    }
+    val primaryQrSlot = visibleQrWidgets.firstOrNull()
+
+    var activeQrIdx by remember(visibleQrWidgets) { mutableIntStateOf(0) }
+    LaunchedEffect(visibleQrWidgets) {
+        activeQrIdx = 0
+        if (visibleQrWidgets.size <= 1) return@LaunchedEffect
+        while (true) {
+            delay(8_000L)
+            activeQrIdx = (activeQrIdx + 1) % visibleQrWidgets.size
+        }
+    }
+    val activeQrWidget = visibleQrWidgets.getOrNull(activeQrIdx % visibleQrWidgets.size.coerceAtLeast(1))
+
+    val availableWidgets = remember(
+        primaryQrSlot,
         currentOverlay
     ) {
         buildSet {
@@ -729,8 +772,7 @@ fun BoxScope.StateHudOverlay(
             add(HudWidgetType.CARD_JAM)
             add(HudWidgetType.CARD_NEXT_PRAYER)
             add(HudWidgetType.CAROUSEL_PRAYER_HORIZONTAL)
-            if (settings.masjidQr.enabled) add(HudWidgetType.QR_INFAQ)
-            if (settings.onlineFinance.enabled) add(HudWidgetType.QR_FINANCE)
+            if (primaryQrSlot != null) add(primaryQrSlot)
             if (currentOverlay != null) add(HudWidgetType.LIST_OVERLAY)
         }
     }
@@ -793,20 +835,29 @@ fun BoxScope.StateHudOverlay(
                     height = if (isCompactContainer) 150.dp else 180.dp
                 )
             )
-            HudWidgetType.QR_INFAQ -> SingleQrHudCard(
-                isFinance = false,
-                masjidQr = settings.masjidQr,
-                onlineFinance = settings.onlineFinance,
-                brandName = settings.brand.name,
-                assetsRootDir = assetsRootDir
-            )
-            HudWidgetType.QR_FINANCE -> SingleQrHudCard(
-                isFinance = true,
-                masjidQr = settings.masjidQr,
-                onlineFinance = settings.onlineFinance,
-                brandName = settings.brand.name,
-                assetsRootDir = assetsRootDir
-            )
+            HudWidgetType.QR_INFAQ, HudWidgetType.QR_FINANCE -> {
+                val displayQr = activeQrWidget ?: entry.widget
+                AnimatedContent(
+                    targetState = displayQr,
+                    transitionSpec = {
+                        if (isPerformanceMode) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            fadeIn(tween(380)) togetherWith fadeOut(tween(280))
+                        }
+                    },
+                    label = "StateHudRotatingQrTransition"
+                ) { qrWidget ->
+                    SingleQrHudCard(
+                        isFinance = qrWidget == HudWidgetType.QR_FINANCE,
+                        masjidQr = settings.masjidQr,
+                        onlineFinance = settings.onlineFinance,
+                        brandName = settings.brand.name,
+                        assetsRootDir = assetsRootDir,
+                        isFullscreen = !isCompactContainer
+                    )
+                }
+            }
             HudWidgetType.LIST_OVERLAY -> {
                 if (currentOverlay != null) {
                     StaticFloatingOverlayBanner(

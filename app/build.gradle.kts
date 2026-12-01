@@ -22,8 +22,8 @@ android {
         applicationId = "id.algaffar.jwstv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "2.2.7-stb"
+        versionCode = 8
+        versionName = "2.2.8-stb"
     }
 
     signingConfigs {
