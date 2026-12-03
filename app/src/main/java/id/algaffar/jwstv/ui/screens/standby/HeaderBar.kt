@@ -425,7 +425,7 @@ private fun LogoQuickMenuItem(
 }
 
 @Composable
-private fun MosqueIdentityBlock(
+internal fun MosqueIdentityBlock(
     brand: BrandSettings,
     assetsRootDir: File?,
     isReversed: Boolean,
@@ -510,7 +510,7 @@ private fun MosqueIdentityBlock(
 }
 
 @Composable
-private fun HeaderDateBlock(
+internal fun HeaderDateBlock(
     masehiDateText: String,
     brand: BrandSettings,
     hijriDate: HijriDateInfo,

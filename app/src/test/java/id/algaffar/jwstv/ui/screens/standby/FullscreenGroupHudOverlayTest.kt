@@ -105,7 +105,7 @@ class FullscreenGroupHudOverlayTest {
                     priority = 2
                 ),
                 HudItemConfig(
-                    type = HudWidgetType.BRAND_SIMPLE.key,
+                    type = HudWidgetType.BRAND.key,
                     visible = true,
                     position = SlideshowGroup.POS_TOP_LEFT,
                     priority = 1
@@ -134,7 +134,7 @@ class FullscreenGroupHudOverlayTest {
         val plan = resolveHudLayoutPlan(stateCfg)
 
         assertEquals(2, plan.topLeft.size)
-        assertEquals(HudWidgetType.BRAND_SIMPLE, plan.topLeft[0].widget)
+        assertEquals(HudWidgetType.BRAND, plan.topLeft[0].widget)
         assertFalse(plan.topLeft[0].isShifted)
         assertEquals(0, plan.topLeft[0].slotIndex)
 
@@ -177,6 +177,103 @@ class FullscreenGroupHudOverlayTest {
         assertEquals(
             listOf(SlideItem.DEFAULT_WELCOME_ID),
             afterDelete.resolveSlidesForState(SlideshowTargetState.TARTIL).map { it.id }
+        )
+    }
+
+    @Test
+    fun `resolveHudLayoutPlan supports top-center, bottom-center, and ONE_SLIDE_PRAYER_TIME`() {
+        val stateCfg = StateSlideshowConfig(
+            stateKey = SlideshowTargetState.WAKTU_JUMAT.key,
+            hudItems = listOf(
+                HudItemConfig(
+                    type = HudWidgetType.BRAND.key,
+                    visible = true,
+                    position = SlideshowGroup.POS_TOP_CENTER,
+                    priority = 1
+                ),
+                HudItemConfig(
+                    type = HudWidgetType.ONE_SLIDE_PRAYER_TIME.key,
+                    visible = true,
+                    position = SlideshowGroup.POS_BOTTOM_CENTER,
+                    priority = 1
+                )
+            )
+        )
+
+        val plan = resolveHudLayoutPlan(stateCfg)
+
+        assertEquals(1, plan.topCenter.size)
+        assertEquals(HudWidgetType.BRAND, plan.topCenter[0].widget)
+        assertEquals(1, plan.bottomCenter.size)
+        assertEquals(HudWidgetType.ONE_SLIDE_PRAYER_TIME, plan.bottomCenter[0].widget)
+    }
+
+    @Test
+    fun `assignGroupToState binds named Library group and hides HUD for Tartil and Tarhim`() {
+        val customSlide = SlideItem(id = "slide_jumat_1", title = "Kas Jum'at", type = "text", enabled = true)
+        val namedGroup = SlideshowGroup(
+            id = "grp_jumat",
+            name = "Group Jumat",
+            enabled = true,
+            slideIds = listOf(customSlide.id),
+            hudItems = listOf(
+                HudItemConfig(type = HudWidgetType.BRAND.key, visible = true, position = SlideshowGroup.POS_TOP_LEFT, priority = 1),
+                HudItemConfig(type = HudWidgetType.ONE_SLIDE_PRAYER_TIME.key, visible = true, position = SlideshowGroup.POS_BOTTOM_RIGHT, priority = 2)
+            )
+        )
+        val base = AppStateSettings(
+            slides = SlideItem.defaultSystemSlides() + customSlide,
+            slideGroups = listOf(namedGroup)
+        )
+
+        val boundJumat = base.assignGroupToState(SlideshowTargetState.WAKTU_JUMAT.key, namedGroup.id)
+        val jumatResolved = boundJumat.resolveStateSlideshow(SlideshowTargetState.WAKTU_JUMAT)
+        assertEquals(namedGroup.id, jumatResolved.groupId)
+        assertEquals(listOf(customSlide.id), jumatResolved.slideIds)
+        assertTrue(jumatResolved.hudConfigFor(HudWidgetType.BRAND).visible)
+        assertTrue(jumatResolved.hudConfigFor(HudWidgetType.ONE_SLIDE_PRAYER_TIME).visible)
+
+        // Assigning the same group to Tartil keeps slides but strips HUDs because supportsHud == false
+        val boundTartil = boundJumat.assignGroupToState(SlideshowTargetState.TARTIL.key, namedGroup.id)
+        val tartilResolved = boundTartil.resolveStateSlideshow(SlideshowTargetState.TARTIL)
+        assertEquals(listOf(customSlide.id), tartilResolved.slideIds)
+        assertTrue(tartilResolved.hudItems.none { it.visible })
+    }
+
+    @Test
+    fun `standby Area Slide only displays slides from its Area group independently of Fullscreen group`() {
+        val areaSlide = SlideItem(id = "slide_area_only", title = "Slide Area", type = "text", enabled = true)
+        val fsSlide = SlideItem(id = "slide_fs_only", title = "Slide Fullscreen", type = "text", enabled = true)
+        val areaGroup = SlideshowGroup(
+            id = "grp_area",
+            name = "Group Area 1",
+            enabled = true,
+            slideIds = listOf(areaSlide.id),
+            displayArea = id.algaffar.jwstv.domain.model.SlideshowDisplayArea.SLIDESHOW_BOX.key
+        )
+        val fsGroup = SlideshowGroup(
+            id = "grp_fs",
+            name = "Group Fullscreen 1",
+            enabled = true,
+            slideIds = listOf(fsSlide.id),
+            displayArea = id.algaffar.jwstv.domain.model.SlideshowDisplayArea.FULLSCREEN.key
+        )
+        val base = AppStateSettings(
+            slides = SlideItem.defaultSystemSlides() + areaSlide + fsSlide,
+            slideGroups = listOf(areaGroup, fsGroup)
+        )
+
+        val bound = base
+            .assignGroupToState(SlideshowTargetState.STANDBY.key, areaGroup.id, isAreaSlide = true)
+            .assignGroupToState(SlideshowTargetState.STANDBY.key, fsGroup.id, isAreaSlide = false)
+
+        assertEquals(
+            listOf(areaSlide.id),
+            bound.resolveSlidesForState(SlideshowTargetState.STANDBY, isAreaSlide = true).map { it.id }
+        )
+        assertEquals(
+            listOf(fsSlide.id),
+            bound.resolveSlidesForState(SlideshowTargetState.STANDBY, isAreaSlide = false).map { it.id }
         )
     }
 }

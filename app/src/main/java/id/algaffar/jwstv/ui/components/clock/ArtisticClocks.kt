@@ -28,6 +28,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import id.algaffar.jwstv.ui.theme.JwsThemePalette
 import id.algaffar.jwstv.ui.theme.LocalJwsTheme
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -97,7 +99,7 @@ private fun clockMetricsFor(variant: ClockVariant): ClockMetrics = when (variant
         padV = 16.dp,
         spacing = 10.dp,
         cornerRadius = 44.dp,
-        secBottomPad = 12.dp,
+        secBottomPad = 10.dp.coerceAtLeast(12.dp),
         secBadgePadH = 10.dp,
         secBadgePadV = 4.dp
     )
@@ -108,10 +110,121 @@ private fun tightClockTextStyle(tabular: Boolean = true): TextStyle = TextStyle(
     platformStyle = PlatformTextStyle(includeFontPadding = false)
 )
 
+private data class DigitalClockStyleSpec(
+    val bgBrush: Brush,
+    val borderWidth: Dp,
+    val borderBrush: Brush,
+    val hmColor: Color,
+    val hmFontFamily: FontFamily? = null,
+    val hmFontWeight: FontWeight = FontWeight.Black,
+    val secTextColor: Color,
+    val secFontWeight: FontWeight = FontWeight.ExtraBold,
+    val secBadgeBg: Color? = null,
+    val secBadgeBorder: Color? = null,
+    val secBadgeRadius: Dp = 10.dp,
+    val outerGlowColor: Color? = null
+)
+
+private fun resolveDigitalClockStyleSpec(
+    style: String,
+    palette: JwsThemePalette
+): DigitalClockStyleSpec = when (style.lowercase().trim()) {
+    "golden" -> DigitalClockStyleSpec(
+        bgBrush = Brush.verticalGradient(listOf(Color(0xFF1C1408), Color(0xFF2E1F0B))),
+        borderWidth = 2.5.dp,
+        borderBrush = Brush.linearGradient(listOf(Color(0xFFFDE047), Color(0xFFD97706), Color(0xFFFEF08A))),
+        hmColor = Color(0xFFFEF08A),
+        hmFontFamily = FontFamily.Serif,
+        hmFontWeight = FontWeight.ExtraBold,
+        secTextColor = Color(0xFFFDE047),
+        secFontWeight = FontWeight.Bold,
+        secBadgeBg = Color(0xFFD97706).copy(alpha = 0.35f),
+        secBadgeBorder = Color(0xFFFDE047),
+        secBadgeRadius = 10.dp
+    )
+    "glass" -> DigitalClockStyleSpec(
+        bgBrush = Brush.linearGradient(listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.05f))),
+        borderWidth = 1.5.dp,
+        borderBrush = Brush.linearGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.1f))),
+        hmColor = Color.White,
+        hmFontFamily = FontFamily.SansSerif,
+        hmFontWeight = FontWeight.Black,
+        secTextColor = palette.accent,
+        secFontWeight = FontWeight.ExtraBold
+    )
+    "wood" -> DigitalClockStyleSpec(
+        bgBrush = Brush.horizontalGradient(listOf(Color(0xFF3E2723), Color(0xFF4E342E), Color(0xFF3E2723))),
+        borderWidth = 2.5.dp,
+        borderBrush = SolidColor(Color(0xFF8D6E63)),
+        hmColor = Color(0xFFFFF8E1),
+        hmFontWeight = FontWeight.Black,
+        secTextColor = Color(0xFFFFCC80),
+        secFontWeight = FontWeight.ExtraBold
+    )
+    "neon" -> DigitalClockStyleSpec(
+        bgBrush = SolidColor(Color(0xFF050814).copy(alpha = 0.92f)),
+        borderWidth = 2.dp,
+        borderBrush = SolidColor(palette.accent),
+        hmColor = palette.accent,
+        hmFontWeight = FontWeight.Black,
+        secTextColor = Color.White,
+        secFontWeight = FontWeight.ExtraBold,
+        outerGlowColor = palette.accent.copy(alpha = 0.25f)
+    )
+    "segmented" -> DigitalClockStyleSpec(
+        bgBrush = SolidColor(Color(0xFF0B0C10)),
+        borderWidth = 2.5.dp,
+        borderBrush = SolidColor(Color(0xFF1F293D)),
+        hmColor = Color(0xFFFF2E2E),
+        hmFontWeight = FontWeight.Black,
+        secTextColor = Color(0xFFFF4D4D),
+        secFontWeight = FontWeight.Black,
+        secBadgeBg = Color(0xFF1E0707),
+        secBadgeBorder = Color(0xFFDC2626).copy(alpha = 0.6f),
+        secBadgeRadius = 10.dp
+    )
+    "emerald" -> DigitalClockStyleSpec(
+        bgBrush = Brush.horizontalGradient(listOf(Color(0xFF022C22), Color(0xFF064E3B), Color(0xFF022C22))),
+        borderWidth = 2.dp,
+        borderBrush = SolidColor(Color(0xFF10B981).copy(alpha = 0.65f)),
+        hmColor = Color(0xFFECFDF5),
+        hmFontFamily = FontFamily.SansSerif,
+        hmFontWeight = FontWeight.Black,
+        secTextColor = Color(0xFF6EE7B7),
+        secFontWeight = FontWeight.ExtraBold,
+        secBadgeBg = Color(0xFF022C22),
+        secBadgeBorder = Color(0xFF34D399).copy(alpha = 0.6f),
+        secBadgeRadius = 50.dp
+    )
+    "monochrome" -> DigitalClockStyleSpec(
+        bgBrush = SolidColor(Color.Black),
+        borderWidth = 2.dp,
+        borderBrush = SolidColor(Color(0xFF525252)),
+        hmColor = Color.White,
+        hmFontFamily = FontFamily.SansSerif,
+        hmFontWeight = FontWeight.Black,
+        secTextColor = Color.Black,
+        secFontWeight = FontWeight.Black,
+        secBadgeBg = Color(0xFFF59E0B),
+        secBadgeRadius = 10.dp
+    )
+    else -> DigitalClockStyleSpec(
+        bgBrush = SolidColor(palette.bgCard),
+        borderWidth = 1.5.dp,
+        borderBrush = SolidColor(palette.border),
+        hmColor = palette.textPrimary,
+        hmFontWeight = FontWeight.Black,
+        secTextColor = palette.accent,
+        secFontWeight = FontWeight.ExtraBold,
+        secBadgeBg = palette.accent.copy(alpha = 0.22f),
+        secBadgeRadius = 10.dp
+    )
+}
+
 /**
  * 8 Artistic Clock styles (`classic`, `golden`, `glass`, `wood`, `neon`, `segmented`, `emerald`, `monochrome`)
  * with `HEADER`, `HEADER_CARD` (full 480x180 card), and `MAIN` size variants.
- * Mirrors `src/components/Utils/ArtisticClocks.tsx`.
+ * Unified into a single reusable [StyledDigitalClock] atom driven by [DigitalClockStyleSpec].
  */
 @Composable
 fun ArtisticClock(
@@ -120,101 +233,51 @@ fun ArtisticClock(
     variant: ClockVariant = ClockVariant.HEADER,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalJwsTheme.current
     val hmFormatter = remember { DateTimeFormatter.ofPattern("HH:mm") }
     val secFormatter = remember { DateTimeFormatter.ofPattern("ss") }
 
     val hmText = now.format(hmFormatter)
     val secText = now.format(secFormatter)
+    val spec = remember(style, palette) { resolveDigitalClockStyleSpec(style, palette) }
 
-    when (style.lowercase().trim()) {
-        "golden" -> GoldenArtisticClock(hmText, secText, variant, modifier)
-        "glass" -> GlassArtisticClock(hmText, secText, variant, modifier)
-        "wood" -> WoodArtisticClock(hmText, secText, variant, modifier)
-        "neon" -> NeonArtisticClock(hmText, secText, variant, modifier)
-        "segmented" -> SegmentedArtisticClock(hmText, secText, variant, modifier)
-        "emerald" -> EmeraldArtisticClock(hmText, secText, variant, modifier)
-        "monochrome" -> MonochromeArtisticClock(hmText, secText, variant, modifier)
-        else -> ClassicArtisticClock(hmText, secText, variant, modifier)
-    }
-}
-
-@Composable
-private fun ClassicArtisticClock(
-    hmText: String,
-    secText: String,
-    variant: ClockVariant,
-    modifier: Modifier = Modifier
-) {
-    val palette = LocalJwsTheme.current
-    val m = clockMetricsFor(variant)
-    val shape = RoundedCornerShape(m.cornerRadius)
-
-    Box(
+    StyledDigitalClock(
+        hmText = hmText,
+        secText = secText,
+        variant = variant,
+        spec = spec,
         modifier = modifier
-            .clip(shape)
-            .background(palette.bgCard)
-            .border(1.5.dp, palette.border, shape)
-            .padding(horizontal = m.padH, vertical = m.padV),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(m.spacing)
-        ) {
-            Text(
-                text = hmText,
-                color = palette.textPrimary,
-                fontSize = m.mainFontSize,
-                lineHeight = m.mainFontSize,
-                fontWeight = FontWeight.Black,
-                maxLines = 1,
-                softWrap = false,
-                style = tightClockTextStyle()
-            )
-            Box(
-                modifier = Modifier
-                    .padding(bottom = m.secBottomPad)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(palette.accent.copy(alpha = 0.22f))
-                    .padding(horizontal = m.secBadgePadH, vertical = m.secBadgePadV)
-            ) {
-                Text(
-                    text = secText,
-                    color = palette.accent,
-                    fontSize = m.secFontSize,
-                    lineHeight = m.secFontSize,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    softWrap = false,
-                    style = tightClockTextStyle()
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun GoldenArtisticClock(
-    hmText: String,
-    secText: String,
-    variant: ClockVariant,
-    modifier: Modifier = Modifier
-) {
-    val m = clockMetricsFor(variant)
-    val shape = RoundedCornerShape(m.cornerRadius)
-    val goldBrush = Brush.linearGradient(
-        colors = listOf(Color(0xFFFDE047), Color(0xFFD97706), Color(0xFFFEF08A))
     )
+}
+
+@Composable
+private fun StyledDigitalClock(
+    hmText: String,
+    secText: String,
+    variant: ClockVariant,
+    spec: DigitalClockStyleSpec,
+    modifier: Modifier = Modifier
+) {
+    val m = clockMetricsFor(variant)
+    val shape = RoundedCornerShape(m.cornerRadius)
+    val glowModifier = if (spec.outerGlowColor != null) {
+        Modifier.drawBehind {
+            drawRoundRect(
+                color = spec.outerGlowColor,
+                cornerRadius = CornerRadius(m.cornerRadius.toPx()),
+                style = Stroke(width = 5.dp.toPx())
+            )
+        }
+    } else {
+        Modifier
+    }
 
     Box(
         modifier = modifier
+            .then(glowModifier)
             .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xFF1C1408), Color(0xFF2E1F0B))
-                )
-            )
-            .border(2.5.dp, goldBrush, shape)
+            .background(spec.bgBrush)
+            .border(spec.borderWidth, spec.borderBrush, shape)
             .padding(horizontal = m.padH, vertical = m.padV),
         contentAlignment = Alignment.Center
     ) {
@@ -224,381 +287,53 @@ private fun GoldenArtisticClock(
         ) {
             Text(
                 text = hmText,
-                color = Color(0xFFFEF08A),
+                color = spec.hmColor,
                 fontSize = m.mainFontSize,
                 lineHeight = m.mainFontSize,
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.ExtraBold,
+                fontFamily = spec.hmFontFamily,
+                fontWeight = spec.hmFontWeight,
                 maxLines = 1,
                 softWrap = false,
                 style = tightClockTextStyle()
             )
-            Box(
-                modifier = Modifier
-                    .padding(bottom = m.secBottomPad)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFFD97706).copy(alpha = 0.35f))
-                    .border(1.dp, Color(0xFFFDE047), RoundedCornerShape(10.dp))
-                    .padding(horizontal = m.secBadgePadH, vertical = m.secBadgePadV)
-            ) {
-                Text(
-                    text = secText,
-                    color = Color(0xFFFDE047),
-                    fontSize = m.secFontSize,
-                    lineHeight = m.secFontSize,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    style = tightClockTextStyle()
-                )
-            }
-        }
-    }
-}
 
-@Composable
-private fun GlassArtisticClock(
-    hmText: String,
-    secText: String,
-    variant: ClockVariant,
-    modifier: Modifier = Modifier
-) {
-    val palette = LocalJwsTheme.current
-    val m = clockMetricsFor(variant)
-    val shape = RoundedCornerShape(m.cornerRadius)
-
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.16f),
-                        Color.White.copy(alpha = 0.05f)
+            if (spec.secBadgeBg != null) {
+                val badgeShape = RoundedCornerShape(spec.secBadgeRadius)
+                val badgeBorderMod = if (spec.secBadgeBorder != null) {
+                    Modifier.border(1.dp, spec.secBadgeBorder, badgeShape)
+                } else {
+                    Modifier
+                }
+                Box(
+                    modifier = Modifier
+                        .padding(bottom = m.secBottomPad)
+                        .clip(badgeShape)
+                        .background(spec.secBadgeBg)
+                        .then(badgeBorderMod)
+                        .padding(horizontal = m.secBadgePadH, vertical = m.secBadgePadV)
+                ) {
+                    Text(
+                        text = secText,
+                        color = spec.secTextColor,
+                        fontSize = m.secFontSize,
+                        lineHeight = m.secFontSize,
+                        fontWeight = spec.secFontWeight,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = tightClockTextStyle()
                     )
-                )
-            )
-            .border(
-                width = 1.5.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.1f))
-                ),
-                shape = shape
-            )
-            .padding(horizontal = m.padH, vertical = m.padV),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(m.spacing)
-        ) {
-            Text(
-                text = hmText,
-                color = Color.White,
-                fontSize = m.mainFontSize,
-                lineHeight = m.mainFontSize,
-                fontFamily = FontFamily.SansSerif,
-                fontWeight = FontWeight.Black,
-                maxLines = 1,
-                softWrap = false,
-                style = tightClockTextStyle()
-            )
-            Text(
-                text = secText,
-                color = palette.accent,
-                fontSize = m.secFontSize,
-                lineHeight = m.secFontSize,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-                softWrap = false,
-                style = tightClockTextStyle(),
-                modifier = Modifier.padding(bottom = m.secBottomPad)
-            )
-        }
-    }
-}
-
-@Composable
-private fun WoodArtisticClock(
-    hmText: String,
-    secText: String,
-    variant: ClockVariant,
-    modifier: Modifier = Modifier
-) {
-    val m = clockMetricsFor(variant)
-    val shape = RoundedCornerShape(m.cornerRadius)
-
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(
-                Brush.horizontalGradient(
-                    colors = listOf(Color(0xFF3E2723), Color(0xFF4E342E), Color(0xFF3E2723))
-                )
-            )
-            .border(2.5.dp, Color(0xFF8D6E63), shape)
-            .padding(horizontal = m.padH, vertical = m.padV),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(m.spacing)
-        ) {
-            Text(
-                text = hmText,
-                color = Color(0xFFFFF8E1),
-                fontSize = m.mainFontSize,
-                lineHeight = m.mainFontSize,
-                fontWeight = FontWeight.Black,
-                maxLines = 1,
-                softWrap = false,
-                style = tightClockTextStyle()
-            )
-            Text(
-                text = secText,
-                color = Color(0xFFFFCC80),
-                fontSize = m.secFontSize,
-                lineHeight = m.secFontSize,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-                softWrap = false,
-                style = tightClockTextStyle(),
-                modifier = Modifier.padding(bottom = m.secBottomPad)
-            )
-        }
-    }
-}
-
-@Composable
-private fun NeonArtisticClock(
-    hmText: String,
-    secText: String,
-    variant: ClockVariant,
-    modifier: Modifier = Modifier
-) {
-    val palette = LocalJwsTheme.current
-    val neonColor = palette.accent
-    val m = clockMetricsFor(variant)
-    val shape = RoundedCornerShape(m.cornerRadius)
-
-    Box(
-        modifier = modifier
-            .drawBehind {
-                drawRoundRect(
-                    color = neonColor.copy(alpha = 0.25f),
-                    cornerRadius = CornerRadius(m.cornerRadius.toPx()),
-                    style = Stroke(width = 5.dp.toPx())
-                )
-            }
-            .clip(shape)
-            .background(Color(0xFF050814).copy(alpha = 0.92f))
-            .border(2.dp, neonColor, shape)
-            .padding(horizontal = m.padH, vertical = m.padV),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(m.spacing)
-        ) {
-            Text(
-                text = hmText,
-                color = neonColor,
-                fontSize = m.mainFontSize,
-                lineHeight = m.mainFontSize,
-                fontWeight = FontWeight.Black,
-                maxLines = 1,
-                softWrap = false,
-                style = tightClockTextStyle()
-            )
-            Text(
-                text = secText,
-                color = Color.White,
-                fontSize = m.secFontSize,
-                lineHeight = m.secFontSize,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-                softWrap = false,
-                style = tightClockTextStyle(),
-                modifier = Modifier.padding(bottom = m.secBottomPad)
-            )
-        }
-    }
-}
-
-/**
- * 6. Retro Seven-Segment LED Clock (`segmented` in `ArtisticClocks.tsx`)
- */
-@Composable
-private fun SegmentedArtisticClock(
-    hmText: String,
-    secText: String,
-    variant: ClockVariant,
-    modifier: Modifier = Modifier
-) {
-    val m = clockMetricsFor(variant)
-    val shape = RoundedCornerShape(m.cornerRadius)
-    val ledRed = Color(0xFFFF2E2E)
-
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(Color(0xFF0B0C10))
-            .border(2.5.dp, Color(0xFF1F293D), shape)
-            .padding(horizontal = m.padH, vertical = m.padV),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(m.spacing)
-        ) {
-            Text(
-                text = hmText,
-                color = ledRed,
-                fontSize = m.mainFontSize,
-                lineHeight = m.mainFontSize,
-                fontWeight = FontWeight.Black,
-                maxLines = 1,
-                softWrap = false,
-                style = tightClockTextStyle()
-            )
-            Box(
-                modifier = Modifier
-                    .padding(bottom = m.secBottomPad)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF1E0707))
-                    .border(1.dp, Color(0xFFDC2626).copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                    .padding(horizontal = m.secBadgePadH, vertical = m.secBadgePadV)
-            ) {
+                }
+            } else {
                 Text(
                     text = secText,
-                    color = Color(0xFFFF4D4D),
+                    color = spec.secTextColor,
                     fontSize = m.secFontSize,
                     lineHeight = m.secFontSize,
-                    fontWeight = FontWeight.Black,
+                    fontWeight = spec.secFontWeight,
                     maxLines = 1,
                     softWrap = false,
-                    style = tightClockTextStyle()
-                )
-            }
-        }
-    }
-}
-
-/**
- * 7. Emerald Nabawi Clock (`emerald` in `ArtisticClocks.tsx`)
- */
-@Composable
-private fun EmeraldArtisticClock(
-    hmText: String,
-    secText: String,
-    variant: ClockVariant,
-    modifier: Modifier = Modifier
-) {
-    val m = clockMetricsFor(variant)
-    val shape = RoundedCornerShape(m.cornerRadius)
-
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(
-                Brush.horizontalGradient(
-                    colors = listOf(Color(0xFF022C22), Color(0xFF064E3B), Color(0xFF022C22))
-                )
-            )
-            .border(2.dp, Color(0xFF10B981).copy(alpha = 0.65f), shape)
-            .padding(horizontal = m.padH, vertical = m.padV),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(m.spacing)
-        ) {
-            Text(
-                text = hmText,
-                color = Color(0xFFECFDF5),
-                fontSize = m.mainFontSize,
-                lineHeight = m.mainFontSize,
-                fontFamily = FontFamily.SansSerif,
-                fontWeight = FontWeight.Black,
-                maxLines = 1,
-                softWrap = false,
-                style = tightClockTextStyle()
-            )
-            Box(
-                modifier = Modifier
-                    .padding(bottom = m.secBottomPad)
-                    .clip(RoundedCornerShape(50))
-                    .background(Color(0xFF022C22))
-                    .border(1.dp, Color(0xFF34D399).copy(alpha = 0.6f), RoundedCornerShape(50))
-                    .padding(horizontal = m.secBadgePadH, vertical = m.secBadgePadV)
-            ) {
-                Text(
-                    text = secText,
-                    color = Color(0xFF6EE7B7),
-                    fontSize = m.secFontSize,
-                    lineHeight = m.secFontSize,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    softWrap = false,
-                    style = tightClockTextStyle()
-                )
-            }
-        }
-    }
-}
-
-/**
- * 8. OLED Ultra Contrast Monochrome Clock (`monochrome` in `ArtisticClocks.tsx`)
- */
-@Composable
-private fun MonochromeArtisticClock(
-    hmText: String,
-    secText: String,
-    variant: ClockVariant,
-    modifier: Modifier = Modifier
-) {
-    val m = clockMetricsFor(variant)
-    val shape = RoundedCornerShape(m.cornerRadius)
-
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(Color.Black)
-            .border(2.dp, Color(0xFF525252), shape)
-            .padding(horizontal = m.padH, vertical = m.padV),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(m.spacing)
-        ) {
-            Text(
-                text = hmText,
-                color = Color.White,
-                fontSize = m.mainFontSize,
-                lineHeight = m.mainFontSize,
-                fontFamily = FontFamily.SansSerif,
-                fontWeight = FontWeight.Black,
-                maxLines = 1,
-                softWrap = false,
-                style = tightClockTextStyle()
-            )
-            Box(
-                modifier = Modifier
-                    .padding(bottom = m.secBottomPad)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFFF59E0B))
-                    .padding(horizontal = m.secBadgePadH, vertical = m.secBadgePadV)
-            ) {
-                Text(
-                    text = secText,
-                    color = Color.Black,
-                    fontSize = m.secFontSize,
-                    lineHeight = m.secFontSize,
-                    fontWeight = FontWeight.Black,
-                    maxLines = 1,
-                    softWrap = false,
-                    style = tightClockTextStyle()
+                    style = tightClockTextStyle(),
+                    modifier = Modifier.padding(bottom = m.secBottomPad)
                 )
             }
         }

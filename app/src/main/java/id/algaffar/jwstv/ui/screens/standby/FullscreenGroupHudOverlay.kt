@@ -201,9 +201,6 @@ fun BoxScope.FullscreenGroupHudOverlay(
     val isHeaderReversed = group.normalizedHudHeaderPosition == SlideshowGroup.HUD_HEADER_TOP_REVERSED
 
     if (hasTopBar) {
-        val masehiText = remember(snapshot.now.toLocalDate()) {
-            snapshot.now.format(FULLSCREEN_DATE_FORMATTER)
-        }
         val hijriText = snapshot.hijriDate.formatted
 
         Row(
@@ -226,29 +223,11 @@ fun BoxScope.FullscreenGroupHudOverlay(
                 Spacer(modifier = Modifier.weight(1f))
 
                 if (group.showDateCard) {
-                    Column(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(palette.bgCard.copy(alpha = 0.88f))
-                            .border(1.5.dp, palette.border, RoundedCornerShape(16.dp))
-                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                    DateHudCard(
+                        now = snapshot.now,
+                        hijriFormatted = hijriText,
                         horizontalAlignment = Alignment.End
-                    ) {
-                        Text(
-                            text = masehiText,
-                            color = palette.textPrimary,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = hijriText,
-                            color = palette.accent,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                    }
+                    )
                 }
 
                 if (group.showIdentitySimple) {
@@ -270,28 +249,11 @@ fun BoxScope.FullscreenGroupHudOverlay(
                 }
 
                 if (group.showDateCard) {
-                    Column(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(palette.bgCard.copy(alpha = 0.88f))
-                            .border(1.5.dp, palette.border, RoundedCornerShape(16.dp))
-                            .padding(horizontal = 18.dp, vertical = 10.dp)
-                    ) {
-                        Text(
-                            text = masehiText,
-                            color = palette.textPrimary,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = hijriText,
-                            color = palette.accent,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                    }
+                    DateHudCard(
+                        now = snapshot.now,
+                        hijriFormatted = hijriText,
+                        horizontalAlignment = Alignment.Start
+                    )
                 }
 
                 Spacer(modifier = Modifier.weight(1f))
@@ -393,8 +355,10 @@ data class ResolvedHudCornerEntry(
 
 data class HudLayoutPlan(
     val topLeft: List<ResolvedHudCornerEntry> = emptyList(),
+    val topCenter: List<ResolvedHudCornerEntry> = emptyList(),
     val topRight: List<ResolvedHudCornerEntry> = emptyList(),
     val bottomLeft: List<ResolvedHudCornerEntry> = emptyList(),
+    val bottomCenter: List<ResolvedHudCornerEntry> = emptyList(),
     val bottomRight: List<ResolvedHudCornerEntry> = emptyList(),
     val showCarousel: Boolean = false,
     val carouselAtTop: Boolean = false,
@@ -405,20 +369,20 @@ data class HudLayoutPlan(
 ) {
     fun entriesFor(corner: String): List<ResolvedHudCornerEntry> = when (SlideshowGroup.normalizeCornerPosition(corner)) {
         SlideshowGroup.POS_TOP_LEFT -> topLeft
+        SlideshowGroup.POS_TOP_CENTER -> topCenter
         SlideshowGroup.POS_TOP_RIGHT -> topRight
         SlideshowGroup.POS_BOTTOM_LEFT -> bottomLeft
+        SlideshowGroup.POS_BOTTOM_CENTER -> bottomCenter
         else -> bottomRight
     }
 }
 
 /**
- * Resolves visible HUD items into 4 corners with priority-based collision avoidance.
- * Higher priority (`priority` smaller, e.g. 1 before 2) stays anchored at the corner;
- * lower-priority HUDs sharing the same corner are automatically shifted horizontally/vertically
- * so widgets never overlap.
+ * Resolves visible HUD items into 6 slots (`top-left`, `top-center`, `top-right`,
+ * `bottom-left`, `bottom-center`, `bottom-right`) with priority-based collision avoidance.
  *
  * `CAROUSEL_PRAYER_HORIZONTAL` spans the full width at the top or bottom edge depending on its
- * configured corner (`top-*` -> Top edge; `bottom-*` -> Bottom edge) and shifts corner HUDs away.
+ * configured position (`top-*` -> Top edge; `bottom-*` -> Bottom edge) and shifts HUDs away.
  */
 fun resolveHudLayoutPlan(
     stateConfig: StateSlideshowConfig,
@@ -442,10 +406,7 @@ fun resolveHudLayoutPlan(
 
     val carouselItem = visibleItems.firstOrNull { it.widgetType == HudWidgetType.CAROUSEL_PRAYER_HORIZONTAL }
     val showCarousel = carouselItem != null
-    val carouselAtTop = carouselItem != null && (
-        carouselItem.normalizedPosition == SlideshowGroup.POS_TOP_LEFT ||
-            carouselItem.normalizedPosition == SlideshowGroup.POS_TOP_RIGHT
-        )
+    val carouselAtTop = carouselItem != null && carouselItem.normalizedPosition.startsWith("top")
 
     val cornerItems = visibleItems
         .filter { it.widgetType != HudWidgetType.CAROUSEL_PRAYER_HORIZONTAL }
@@ -468,8 +429,10 @@ fun resolveHudLayoutPlan(
 
     return HudLayoutPlan(
         topLeft = buildCornerList(SlideshowGroup.POS_TOP_LEFT),
+        topCenter = buildCornerList(SlideshowGroup.POS_TOP_CENTER),
         topRight = buildCornerList(SlideshowGroup.POS_TOP_RIGHT),
         bottomLeft = buildCornerList(SlideshowGroup.POS_BOTTOM_LEFT),
+        bottomCenter = buildCornerList(SlideshowGroup.POS_BOTTOM_CENTER),
         bottomRight = buildCornerList(SlideshowGroup.POS_BOTTOM_RIGHT),
         showCarousel = showCarousel,
         carouselAtTop = carouselAtTop,
@@ -491,23 +454,21 @@ fun computeStateHudSafeAreaInsets(
         if (entries.isEmpty()) return 0.dp
         val maxH = entries.maxOf { entry ->
             when (entry.widget) {
-                HudWidgetType.CARD_NEXT_PRAYER -> 188
-                HudWidgetType.CARD_JAM -> 124
+                HudWidgetType.CARD_NEXT_PRAYER, HudWidgetType.ONE_SLIDE_PRAYER_TIME -> 225
+                HudWidgetType.BRAND, HudWidgetType.CARD_JAM -> 180
                 HudWidgetType.QR_INFAQ, HudWidgetType.QR_FINANCE -> 144
-                HudWidgetType.LIST_OVERLAY -> 120
-                HudWidgetType.BRAND_SIMPLE -> 112
-                HudWidgetType.CARD_TANGGAL -> 96
-                HudWidgetType.CARD_JAM_MINI -> 76
+                HudWidgetType.CARD_TANGGAL -> 140
+                HudWidgetType.LIST_OVERLAY -> 100
                 HudWidgetType.CAROUSEL_PRAYER_HORIZONTAL -> 0
             }
         }
         return maxH.dp
     }
 
-    val topLeftInset = plan.topEdgeInsetDp.dp + cornerHeightEstimate(plan.topLeft)
-    val topRightInset = plan.topEdgeInsetDp.dp + cornerHeightEstimate(plan.topRight)
-    val bottomLeftInset = plan.bottomEdgeInsetDp.dp + plan.tartilBottomLeftInsetDp.dp + cornerHeightEstimate(plan.bottomLeft)
-    val bottomRightInset = plan.bottomEdgeInsetDp.dp + plan.tarhimBottomRightInsetDp.dp + cornerHeightEstimate(plan.bottomRight)
+    val topLeftInset = plan.topEdgeInsetDp.dp + maxOf(cornerHeightEstimate(plan.topLeft), cornerHeightEstimate(plan.topCenter))
+    val topRightInset = plan.topEdgeInsetDp.dp + maxOf(cornerHeightEstimate(plan.topRight), cornerHeightEstimate(plan.topCenter))
+    val bottomLeftInset = plan.bottomEdgeInsetDp.dp + plan.tartilBottomLeftInsetDp.dp + maxOf(cornerHeightEstimate(plan.bottomLeft), cornerHeightEstimate(plan.bottomCenter))
+    val bottomRightInset = plan.bottomEdgeInsetDp.dp + plan.tarhimBottomRightInsetDp.dp + maxOf(cornerHeightEstimate(plan.bottomRight), cornerHeightEstimate(plan.bottomCenter))
 
     return SlideshowSafeAreaInsets(
         top = maxOf(topLeftInset, topRightInset),
@@ -522,33 +483,76 @@ fun computeStateHudSafeAreaInsets(
 fun DateHudCard(
     now: ZonedDateTime,
     hijriFormatted: String,
+    horizontalAlignment: Alignment.Horizontal = Alignment.Start,
+    showHijri: Boolean = true,
+    subtle: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalJwsTheme.current
     val masehiText = remember(now.toLocalDate()) {
         now.format(FULLSCREEN_DATE_FORMATTER)
     }
+    if (subtle) {
+        Column(
+            modifier = modifier,
+            horizontalAlignment = horizontalAlignment,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = masehiText,
+                color = Color.White.copy(alpha = 0.50f),
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1
+            )
+            if (showHijri && hijriFormatted.isNotBlank()) {
+                Text(
+                    text = hijriFormatted,
+                    color = Color.White.copy(alpha = 0.36f),
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1
+                )
+            }
+        }
+        return
+    }
+
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(palette.bgCard.copy(alpha = 0.90f))
-            .border(1.5.dp, palette.border, RoundedCornerShape(16.dp))
-            .padding(horizontal = 18.dp, vertical = 10.dp)
+            .border(1.5.dp, palette.border, RoundedCornerShape(18.dp))
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+        horizontalAlignment = horizontalAlignment,
+        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
     ) {
         Text(
             text = masehiText,
             color = palette.textPrimary,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
+            fontSize = 40.sp,
+            lineHeight = 42.sp,
+            fontWeight = FontWeight.ExtraBold,
             maxLines = 1
         )
-        Text(
-            text = hijriFormatted,
-            color = palette.accent,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1
-        )
+        if (showHijri && hijriFormatted.isNotBlank()) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.accent.copy(alpha = 0.18f))
+                    .border(1.5.dp, palette.accent.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = hijriFormatted,
+                    color = palette.accent,
+                    fontSize = 38.sp,
+                    lineHeight = 40.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 
@@ -609,8 +613,6 @@ fun SingleQrHudCard(
     isFullscreen: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val palette = LocalJwsTheme.current
-    val isPerformanceMode = LocalPerformanceMode.current
     val label = if (isFinance) {
         onlineFinance.qrLabel.ifBlank { "Laporan Keuangan Online" }
     } else {
@@ -624,88 +626,16 @@ fun SingleQrHudCard(
         masjidQr.link.ifBlank { "https://masjidalgaffar.id/infaq" }
     }
     val customQrPath = if (isFinance) "" else masjidQr.customQrImage
-    val resolvedCustomQr = remember(customQrPath, assetsRootDir) {
-        if (customQrPath.isBlank()) null else resolveMediaPreview(customQrPath, assetsRootDir)
-    }
-    val qrBitmap = remember(payload, resolvedCustomQr) {
-        if (resolvedCustomQr != null) null else generateQrBitmap(payload, 240)
-    }
-    val accentColor = if (isFinance) palette.accent else palette.accentSecondary
-    val qrBoxSize = if (isFullscreen) 104.dp else 88.dp
 
-    Column(
+    id.algaffar.jwstv.ui.components.hud.FloatingQrHudBadge(
+        label = label,
+        payload = payload,
+        customQrImagePath = customQrPath,
+        isFinance = isFinance,
+        assetsRootDir = assetsRootDir,
+        isFullscreen = isFullscreen,
         modifier = modifier
-            .width(if (isFullscreen) 168.dp else 144.dp)
-            .then(
-                if (isPerformanceMode) Modifier
-                else Modifier.shadow(elevation = 14.dp, shape = RoundedCornerShape(18.dp))
-            )
-            .clip(RoundedCornerShape(18.dp))
-            .background(palette.bgPrimary.copy(alpha = 0.93f))
-            .border(2.dp, accentColor, RoundedCornerShape(18.dp))
-            .padding(if (isFullscreen) 14.dp else 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(if (isFullscreen) 10.dp else 8.dp)
-    ) {
-        // Baris 1: QR
-        Box(
-            modifier = Modifier
-                .size(qrBoxSize)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color.White)
-                .padding(4.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            when (resolvedCustomQr) {
-                is ResolvedMediaPreview.CoilModel -> AsyncImage(
-                    model = resolvedCustomQr.model,
-                    contentDescription = label,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(qrBoxSize)
-                )
-                is ResolvedMediaPreview.DecodedBitmap -> Image(
-                    bitmap = resolvedCustomQr.bitmap,
-                    contentDescription = label,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(qrBoxSize)
-                )
-                null -> {
-                    if (qrBitmap != null) {
-                        Image(
-                            bitmap = qrBitmap.asImageBitmap(),
-                            contentDescription = label,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.size(qrBoxSize)
-                        )
-                    } else {
-                        Icon(
-                            imageVector = if (isFinance) Icons.Default.AccountBalanceWallet else Icons.Default.QrCode2,
-                            contentDescription = null,
-                            tint = Color.Black,
-                            modifier = Modifier.size(56.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        // Baris 2: Label
-        val cardTextColor = contrastTextColor(
-            background = palette.bgPrimary,
-            preferred = palette.textPrimary,
-            fallbackAlt = palette.accent
-        )
-        Text(
-            text = label,
-            color = cardTextColor,
-            fontSize = if (isFullscreen) 15.sp else 13.sp,
-            fontWeight = FontWeight.ExtraBold,
-            lineHeight = if (isFullscreen) 19.sp else 17.sp,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
+    )
 }
 
 /**
@@ -763,15 +693,18 @@ fun BoxScope.StateHudOverlay(
 
     val availableWidgets = remember(
         primaryQrSlot,
-        currentOverlay
+        currentOverlay,
+        isCompactContainer
     ) {
         buildSet {
-            add(HudWidgetType.BRAND_SIMPLE)
-            add(HudWidgetType.CARD_TANGGAL)
-            add(HudWidgetType.CARD_JAM_MINI)
-            add(HudWidgetType.CARD_JAM)
-            add(HudWidgetType.CARD_NEXT_PRAYER)
-            add(HudWidgetType.CAROUSEL_PRAYER_HORIZONTAL)
+            if (!isCompactContainer) {
+                add(HudWidgetType.BRAND)
+                add(HudWidgetType.CARD_TANGGAL)
+                add(HudWidgetType.CARD_JAM)
+                add(HudWidgetType.CARD_NEXT_PRAYER)
+                add(HudWidgetType.CAROUSEL_PRAYER_HORIZONTAL)
+                add(HudWidgetType.ONE_SLIDE_PRAYER_TIME)
+            }
             if (primaryQrSlot != null) add(primaryQrSlot)
             if (currentOverlay != null) add(HudWidgetType.LIST_OVERLAY)
         }
@@ -793,7 +726,7 @@ fun BoxScope.StateHudOverlay(
         )
     }
 
-    // 1. Optional Full-Width Horizontal Prayer Times Carousel
+    // 1. Optional Full-Width Horizontal Prayer Times Carousel (transparent background floating over full-bleed slide)
     if (plan.showCarousel) {
         PrayerTimesCarousel(
             schedule = snapshot.schedule,
@@ -808,32 +741,46 @@ fun BoxScope.StateHudOverlay(
 
     val hPad = if (isCompactContainer) 14.dp else 24.dp
     val vPad = if (isCompactContainer) 12.dp else 16.dp
+    val palette = LocalJwsTheme.current
 
     @Composable
     fun RenderWidget(entry: ResolvedHudCornerEntry) {
         when (entry.widget) {
-            HudWidgetType.BRAND_SIMPLE -> SimpleMosqueIdentityCard(
-                brand = settings.brand,
-                assetsRootDir = assetsRootDir,
-                isLogoMenuOpen = isLogoMenuOpen,
-                onLogoClick = onLogoClick
-            )
+            HudWidgetType.BRAND -> Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(palette.bgCard.copy(alpha = 0.92f))
+                    .border(1.5.dp, palette.border, RoundedCornerShape(20.dp))
+                    .padding(horizontal = 24.dp, vertical = 18.dp)
+            ) {
+                MosqueIdentityBlock(
+                    brand = settings.brand,
+                    assetsRootDir = assetsRootDir,
+                    isReversed = entry.config.normalizedPosition.endsWith("right"),
+                    isMenuOpen = isLogoMenuOpen,
+                    onLogoClick = onLogoClick ?: {},
+                    showAddress = true
+                )
+            }
             HudWidgetType.CARD_TANGGAL -> DateHudCard(
                 now = snapshot.now,
                 hijriFormatted = snapshot.hijriDate.formatted
             )
-            HudWidgetType.CARD_JAM_MINI -> MiniClockHudCard(now = snapshot.now)
             HudWidgetType.CARD_JAM -> HeaderClockCard(
                 now = snapshot.now,
                 clockStyle = settings.brand.clockStyle,
-                modifier = Modifier.size(width = 360.dp, height = 112.dp)
+                modifier = Modifier.size(width = 480.dp, height = 180.dp)
             )
             HudWidgetType.CARD_NEXT_PRAYER -> NextPrayerCountdownCard(
                 schedule = snapshot.schedule,
                 modifier = Modifier.size(
-                    width = if (isCompactContainer) 360.dp else 440.dp,
-                    height = if (isCompactContainer) 150.dp else 180.dp
+                    width = if (isCompactContainer) 360.dp else 480.dp,
+                    height = if (isCompactContainer) 150.dp else 225.dp
                 )
+            )
+            HudWidgetType.ONE_SLIDE_PRAYER_TIME -> OneSlidePrayerTime(
+                schedule = snapshot.schedule,
+                scrollIntervalSeconds = settings.prayerSettings.prayerTimeScrollInterval
             )
             HudWidgetType.QR_INFAQ, HudWidgetType.QR_FINANCE -> {
                 val displayQr = activeQrWidget ?: entry.widget
@@ -871,8 +818,7 @@ fun BoxScope.StateHudOverlay(
         }
     }
 
-    // 2. Render each of the 4 corners with FlowRow collision-avoidance
-    // Top-Left: priority 1 at left edge, lower priority shifts right (or down on wrap)
+    // 2. Render each of the 6 slots with FlowRow collision-avoidance
     if (plan.topLeft.isNotEmpty()) {
         FlowRow(
             modifier = Modifier
@@ -885,13 +831,26 @@ fun BoxScope.StateHudOverlay(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            plan.topLeft.forEach { entry ->
-                RenderWidget(entry)
-            }
+            plan.topLeft.forEach { entry -> RenderWidget(entry) }
         }
     }
 
-    // Top-Right: priority 1 at right edge, lower priority shifts left (or down on wrap)
+    if (plan.topCenter.isNotEmpty()) {
+        FlowRow(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(
+                    top = plan.topEdgeInsetDp.dp + vPad,
+                    start = hPad,
+                    end = hPad
+                ),
+            horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            plan.topCenter.forEach { entry -> RenderWidget(entry) }
+        }
+    }
+
     if (plan.topRight.isNotEmpty()) {
         FlowRow(
             modifier = Modifier
@@ -904,47 +863,61 @@ fun BoxScope.StateHudOverlay(
             horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.End),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            plan.topRight.asReversed().forEach { entry ->
-                RenderWidget(entry)
-            }
+            plan.topRight.asReversed().forEach { entry -> RenderWidget(entry) }
         }
     }
 
-    // Bottom-Left: priority 1 at left edge, lower priority shifts right (or up above carousel/tartil)
     if (plan.bottomLeft.isNotEmpty()) {
+        val isOnlyOverlay = plan.bottomLeft.size == 1 && plan.bottomLeft[0].widget == HudWidgetType.LIST_OVERLAY
+        val bottomPad = plan.bottomEdgeInsetDp.dp + plan.tartilBottomLeftInsetDp.dp + if (isOnlyOverlay) 0.dp else vPad
         FlowRow(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding(
-                    bottom = plan.bottomEdgeInsetDp.dp + plan.tartilBottomLeftInsetDp.dp + vPad,
+                    bottom = bottomPad,
                     start = hPad,
                     end = hPad
                 ),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            plan.bottomLeft.forEach { entry ->
-                RenderWidget(entry)
-            }
+            plan.bottomLeft.forEach { entry -> RenderWidget(entry) }
         }
     }
 
-    // Bottom-Right: priority 1 at right edge, lower priority shifts left (or up above carousel/tarhim)
+    if (plan.bottomCenter.isNotEmpty()) {
+        val isOnlyOverlay = plan.bottomCenter.size == 1 && plan.bottomCenter[0].widget == HudWidgetType.LIST_OVERLAY
+        val bottomPad = plan.bottomEdgeInsetDp.dp + if (isOnlyOverlay) 0.dp else vPad
+        FlowRow(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(
+                    bottom = bottomPad,
+                    start = hPad,
+                    end = hPad
+                ),
+            horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            plan.bottomCenter.forEach { entry -> RenderWidget(entry) }
+        }
+    }
+
     if (plan.bottomRight.isNotEmpty()) {
+        val isOnlyOverlay = plan.bottomRight.size == 1 && plan.bottomRight[0].widget == HudWidgetType.LIST_OVERLAY
+        val bottomPad = plan.bottomEdgeInsetDp.dp + plan.tarhimBottomRightInsetDp.dp + if (isOnlyOverlay) 0.dp else vPad
         FlowRow(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(
-                    bottom = plan.bottomEdgeInsetDp.dp + plan.tarhimBottomRightInsetDp.dp + vPad,
+                    bottom = bottomPad,
                     start = hPad,
                     end = hPad
                 ),
             horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.End),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            plan.bottomRight.asReversed().forEach { entry ->
-                RenderWidget(entry)
-            }
+            plan.bottomRight.asReversed().forEach { entry -> RenderWidget(entry) }
         }
     }
 }

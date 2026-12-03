@@ -122,18 +122,30 @@ fun FullScreenRouter(
                 }
 
                 AppState.ADZAN -> {
-                    AdzanFullscreen(snapshot = snapshot)
+                    AdzanFullscreen(
+                        snapshot = snapshot,
+                        assetsRootDir = assetsRootDir,
+                        isLogoMenuOpen = isLogoMenuOpen,
+                        onLogoClick = onToggleLogoMenu
+                    )
                 }
 
                 AppState.DOA_ADZAN -> {
                     DoaAdzanFullscreen(
                         snapshot = snapshot,
-                        assetsRootDir = assetsRootDir
+                        assetsRootDir = assetsRootDir,
+                        isLogoMenuOpen = isLogoMenuOpen,
+                        onLogoClick = onToggleLogoMenu
                     )
                 }
 
                 AppState.MENUNGGU_IQOMAH -> {
-                    IqomahFullscreen(snapshot = snapshot)
+                    IqomahFullscreen(
+                        snapshot = snapshot,
+                        assetsRootDir = assetsRootDir,
+                        isLogoMenuOpen = isLogoMenuOpen,
+                        onLogoClick = onToggleLogoMenu
+                    )
                 }
 
                 AppState.PELAKSANAAN_SHOLAT -> {

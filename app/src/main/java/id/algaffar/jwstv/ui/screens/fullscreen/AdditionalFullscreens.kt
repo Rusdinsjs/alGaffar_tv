@@ -71,6 +71,8 @@ import java.util.Locale
 fun DoaAdzanFullscreen(
     snapshot: JwsRuntimeSnapshot,
     assetsRootDir: File?,
+    isLogoMenuOpen: Boolean = false,
+    onLogoClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val remSec = snapshot.tickResult.countdownSeconds.coerceAtLeast(0L)
@@ -112,7 +114,7 @@ fun DoaAdzanFullscreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 72.dp, vertical = 32.dp),
+                    .padding(start = 72.dp, end = 72.dp, top = 96.dp, bottom = 124.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -140,18 +142,18 @@ fun DoaAdzanFullscreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(28.dp))
+                Spacer(modifier = Modifier.height(24.dp))
 
                 Text(
                     text = "اللَّهُمَّ رَبَّ هَذِهِ الدَّعْوَةِ التَّامَّةِ، وَالصَّلَاةِ الْقَائِمَةِ، آتِ مُحَمَّدًا الْوَسِيلَةَ وَالْفَضِيلَةَ، وَابْعَثْهُ مَقَامًا مَحْمُودًا الَّذِي وَعَدْتَهُ",
                     color = Color(0xFFFDE68A),
-                    fontSize = 84.24.sp,
-                    lineHeight = 130.sp,
+                    fontSize = 80.sp,
+                    lineHeight = 122.sp,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
                 )
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
                 Box(
                     modifier = Modifier
@@ -159,18 +161,18 @@ fun DoaAdzanFullscreen(
                         .background(Color(0xFF34D399).copy(alpha = 0.5f))
                 )
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
                 Text(
                     text = "\"Ya Allah, Tuhan Pemilik seruan yang sempurna ini dan sholat yang akan didirikan, berikanlah kepada Nabi Muhammad wasilah dan keutamaan, serta tempatkanlah beliau pada kedudukan terpuji yang telah Engkau janjikan.\"",
                     color = Color.White,
-                    fontSize = 41.6.sp,
+                    fontSize = 40.sp,
                     fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center,
-                    lineHeight = 58.sp
+                    lineHeight = 56.sp
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
                     text = "— HR. BUKHARI —",
@@ -182,32 +184,58 @@ fun DoaAdzanFullscreen(
             }
         }
 
-        // Bottom Countdown Pill
+        // Top-Left Mosque Brand & Top-Right Small Clock (matching FullScreen/index.tsx)
+        FullscreenBrandHeader(
+            brand = snapshot.settings.brand,
+            assetsRootDir = assetsRootDir,
+            isLogoMenuOpen = isLogoMenuOpen,
+            onLogoClick = onLogoClick,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(start = 36.dp, top = 20.dp)
+        )
+
+        id.algaffar.jwstv.ui.components.hud.SmallCornerClockHud(
+            now = snapshot.now,
+            modifier = Modifier.align(Alignment.TopEnd)
+        )
+
+        // Bottom-Left Status Indicator
         Row(
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(horizontal = 44.dp, vertical = 28.dp)
+                .align(Alignment.BottomStart)
+                .padding(start = 36.dp, bottom = 32.dp)
                 .clip(RoundedCornerShape(18.dp))
-                .background(Color.Black.copy(alpha = 0.65f))
-                .border(1.5.dp, Color(0xFF10B981).copy(alpha = 0.5f), RoundedCornerShape(18.dp))
-                .padding(horizontal = 24.dp, vertical = 12.dp),
+                .background(Color(0xFF020617).copy(alpha = 0.78f))
+                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
+                .padding(horizontal = 22.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = "SISA WAKTU",
-                color = Color(0xFF6EE7B7),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.ExtraBold
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(LocalJwsTheme.current.accent)
             )
             Text(
-                text = formattedRem,
-                color = Color.White,
-                fontSize = 30.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Black
+                text = "MENUJU WAKTU MENUNGGU IQOMAH",
+                color = Color.White.copy(alpha = 0.78f),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 2.sp
             )
         }
+
+        // Unified Bottom-Right StateCountdownCard
+        id.algaffar.jwstv.ui.components.hud.StateCountdownCard(
+            valueText = formattedRem,
+            label = "DO'A SETELAH ADZAN",
+            icon = Icons.Default.MenuBook,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 36.dp, bottom = 32.dp)
+        )
     }
 }
 

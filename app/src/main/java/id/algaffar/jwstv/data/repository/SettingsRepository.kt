@@ -314,7 +314,7 @@ class SettingsRepository(
                             )
                         }
                         if (!state.supportsDualPresentation) {
-                            defaultHuds[id.algaffar.jwstv.domain.model.HudWidgetType.BRAND_SIMPLE.key]?.let {
+                            defaultHuds[id.algaffar.jwstv.domain.model.HudWidgetType.BRAND.key]?.let {
                                 defaultHuds[it.type] = it.copy(visible = firstGrp.showIdentitySimple)
                             }
                             defaultHuds[id.algaffar.jwstv.domain.model.HudWidgetType.CARD_TANGGAL.key]?.let {

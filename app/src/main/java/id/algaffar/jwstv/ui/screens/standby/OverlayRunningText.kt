@@ -366,87 +366,14 @@ fun FloatingRotatingQrCard(
                 },
                 label = "FloatingRotatingQrTransition"
             ) { card ->
-                val resolvedCustomQr = remember(card.customQrImage, assetsRootDir) {
-                    if (card.customQrImage.isBlank()) null else resolveMediaPreview(card.customQrImage, assetsRootDir)
-                }
-                val qrBitmap = remember(card.qrPayload, resolvedCustomQr) {
-                    if (resolvedCustomQr != null) null else generateQrBitmap(card.qrPayload, 240)
-                }
-                val accentColor = if (card.isFinance) palette.accent else palette.accentSecondary
-                val qrBoxSize = if (isFullscreen) 104.dp else 88.dp
-
-                Column(
-                    modifier = Modifier
-                        .width(if (isFullscreen) 168.dp else 144.dp)
-                        .then(
-                            if (isPerformanceMode) Modifier
-                            else Modifier.shadow(elevation = 14.dp, shape = RoundedCornerShape(18.dp))
-                        )
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(palette.bgPrimary.copy(alpha = 0.93f))
-                        .border(2.dp, accentColor, RoundedCornerShape(18.dp))
-                        .padding(if (isFullscreen) 14.dp else 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(if (isFullscreen) 10.dp else 8.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(qrBoxSize)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color.White)
-                            .padding(4.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        when (resolvedCustomQr) {
-                            is ResolvedMediaPreview.CoilModel -> AsyncImage(
-                                model = resolvedCustomQr.model,
-                                contentDescription = card.label,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.size(qrBoxSize)
-                            )
-                            is ResolvedMediaPreview.DecodedBitmap -> Image(
-                                bitmap = resolvedCustomQr.bitmap,
-                                contentDescription = card.label,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.size(qrBoxSize)
-                            )
-                            null -> {
-                                if (qrBitmap != null) {
-                                    Image(
-                                        bitmap = qrBitmap.asImageBitmap(),
-                                        contentDescription = card.label,
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier.size(qrBoxSize)
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = if (card.isFinance) Icons.Default.AccountBalanceWallet else Icons.Default.QrCode2,
-                                        contentDescription = null,
-                                        tint = Color.Black,
-                                        modifier = Modifier.size(56.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    val cardTextColor = contrastTextColor(
-                        background = palette.bgPrimary,
-                        preferred = palette.textPrimary,
-                        fallbackAlt = palette.accent
-                    )
-
-                    Text(
-                        text = card.label,
-                        color = cardTextColor,
-                        fontSize = if (isFullscreen) 15.sp else 13.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        lineHeight = if (isFullscreen) 19.sp else 17.sp,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                id.algaffar.jwstv.ui.components.hud.FloatingQrHudBadge(
+                    label = card.label,
+                    payload = card.qrPayload,
+                    customQrImagePath = card.customQrImage,
+                    isFinance = card.isFinance,
+                    assetsRootDir = assetsRootDir,
+                    isFullscreen = isFullscreen
+                )
             }
         }
     }

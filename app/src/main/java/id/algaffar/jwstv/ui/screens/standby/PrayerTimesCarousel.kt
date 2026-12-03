@@ -159,8 +159,73 @@ private fun PrayerTimesCarouselContent(
     }
 }
 
+/**
+ * Displays 1 prayer time card at a time out of the 8 daily prayer times with a smooth
+ * bottom-to-top vertical rolling animation, sized identically (`480 x 225 dp`) to
+ * `NextPrayerCountdownCard` in HUD mode.
+ */
 @Composable
-private fun PrayerTimeCard(
+fun OneSlidePrayerTime(
+    schedule: DailyPrayerSchedule,
+    scrollIntervalSeconds: Int,
+    modifier: Modifier = Modifier
+) {
+    val items = schedule.items
+    val totalCount = items.size.coerceAtLeast(1)
+
+    var currentIndex by remember { mutableIntStateOf(0) }
+    val slideProgress = remember { Animatable(0f) }
+    val intervalMs = (scrollIntervalSeconds.coerceIn(2, 30) * 1000L)
+
+    LaunchedEffect(intervalMs, totalCount) {
+        slideProgress.snapTo(0f)
+        if (totalCount <= 1) return@LaunchedEffect
+        while (true) {
+            delay(intervalMs)
+            slideProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 850, easing = SmoothCarouselEasing)
+            )
+            currentIndex = (currentIndex + 1) % totalCount
+            slideProgress.snapTo(0f)
+        }
+    }
+
+    val pair = remember(items, currentIndex) {
+        if (items.isEmpty()) emptyList()
+        else listOf(
+            items[currentIndex % totalCount],
+            items[(currentIndex + 1) % totalCount]
+        )
+    }
+
+    val cardHeightPx = with(LocalDensity.current) { 225.dp.toPx() }
+    Box(
+        modifier = modifier
+            .size(width = 480.dp, height = 225.dp)
+            .clipToBounds(),
+        contentAlignment = Alignment.TopStart
+    ) {
+        Column(
+            modifier = Modifier
+                .width(480.dp)
+                .wrapContentHeight(align = Alignment.Top, unbounded = true)
+                .graphicsLayer {
+                    translationY = -slideProgress.value * cardHeightPx
+                }
+        ) {
+            pair.forEach { prayerItem ->
+                PrayerTimeCard(
+                    item = prayerItem,
+                    modifier = Modifier.size(width = 480.dp, height = 225.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun PrayerTimeCard(
     item: PrayerTimeItem,
     modifier: Modifier = Modifier
 ) {

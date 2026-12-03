@@ -114,6 +114,7 @@ class MainActivity : ComponentActivity() {
 
     private var isLogoMenuOpen by mutableStateOf(false)
     private var isQuickAccessOpen by mutableStateOf(false)
+    private var isSplashFinished by mutableStateOf(false)
     private var quickMenuAuthenticatedUser by mutableStateOf<UserAccount?>(null)
     private var pendingSettingsPreAuthUser by mutableStateOf<UserAccount?>(null)
     private var isDebugModalOpen by mutableStateOf(false)
@@ -202,6 +203,7 @@ class MainActivity : ComponentActivity() {
         if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) {
             if (event.action == KeyEvent.ACTION_DOWN &&
                 event.repeatCount == 0 &&
+                isSplashFinished &&
                 viewModel.settingsFlow.value.onboardingCompleted &&
                 !isSettingsModalOpen &&
                 !isDebugModalOpen &&
@@ -690,6 +692,12 @@ class MainActivity : ComponentActivity() {
                                     hasStoragePermission = hasStoragePermission,
                                     onRequestStoragePermission = { requestStoragePermissionsSafely() },
                                     onDismiss = { activeFilePickerRequest = null }
+                                )
+                            }
+
+                            if (!isSplashFinished) {
+                                id.algaffar.jwstv.ui.components.JwsSplashScreen(
+                                    onFinish = { isSplashFinished = true }
                                 )
                             }
                         }

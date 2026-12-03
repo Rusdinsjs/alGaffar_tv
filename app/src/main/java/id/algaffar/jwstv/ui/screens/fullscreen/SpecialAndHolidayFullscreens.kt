@@ -77,6 +77,8 @@ import id.algaffar.jwstv.ui.JwsRuntimeSnapshot
 import id.algaffar.jwstv.ui.components.clock.ArtisticClock
 import id.algaffar.jwstv.ui.components.clock.BigAnalogClock
 import id.algaffar.jwstv.ui.components.clock.ClockVariant
+import id.algaffar.jwstv.ui.components.hud.EventFooterCountdownBar
+import id.algaffar.jwstv.ui.screens.standby.DateHudCard
 import id.algaffar.jwstv.ui.screens.standby.FinanceMetricBox
 import id.algaffar.jwstv.ui.screens.standby.FullscreenGroupHudOverlay
 import id.algaffar.jwstv.ui.screens.standby.StateSlideshowPlayer
@@ -145,6 +147,29 @@ fun WaktuJumatFullscreen(
         }
     }
 
+    val jumatStateCfg = remember(snapshot.settings) {
+        snapshot.settings.resolveStateSlideshow(SlideshowTargetState.WAKTU_JUMAT)
+    }
+    val jumatSlides = remember(snapshot.settings) {
+        snapshot.settings.resolveSlidesForState(SlideshowTargetState.WAKTU_JUMAT, allowEmptyWhenDisabled = true)
+    }
+
+    if (jumatStateCfg.enabled && jumatSlides.isNotEmpty()) {
+        StateSlideshowPlayer(
+            stateConfig = jumatStateCfg,
+            slides = jumatSlides,
+            snapshot = snapshot,
+            assetsRootDir = assetsRootDir,
+            isExpanded = true,
+            wrapSystemSlideWithHeader = false,
+            renderHudOverlay = true,
+            isLogoMenuOpen = isLogoMenuOpen,
+            onLogoClick = onLogoClick,
+            modifier = modifier.fillMaxSize()
+        )
+        return
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -179,13 +204,7 @@ fun WaktuJumatFullscreen(
             )
         }
 
-        // Main Rotating Slide Area
-        val jumatStateCfg = remember(snapshot.settings) {
-            snapshot.settings.resolveStateSlideshow(SlideshowTargetState.WAKTU_JUMAT)
-        }
-        val jumatSlides = remember(snapshot.settings) {
-            snapshot.settings.resolveSlidesForState(SlideshowTargetState.WAKTU_JUMAT, allowEmptyWhenDisabled = true)
-        }
+        // Fallback Legacy Rotating Slide Area
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -194,18 +213,7 @@ fun WaktuJumatFullscreen(
                 .background(palette.bgCard)
                 .border(1.5.dp, palette.border, RoundedCornerShape(24.dp))
         ) {
-            if (jumatStateCfg.enabled && jumatSlides.isNotEmpty()) {
-                StateSlideshowPlayer(
-                    stateConfig = jumatStateCfg,
-                    slides = jumatSlides,
-                    snapshot = snapshot,
-                    assetsRootDir = assetsRootDir,
-                    isExpanded = true,
-                    wrapSystemSlideWithHeader = false,
-                    renderHudOverlay = true,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
+            run {
                 AnimatedContent(
                     targetState = slidePage,
                     transitionSpec = { fadeIn(tween(500)) togetherWith fadeOut(tween(400)) },
@@ -228,68 +236,13 @@ fun WaktuJumatFullscreen(
             }
         }
 
-        // Bottom Row: Left = Card Menuju Khutbah, Right = Quoted Reminder Text (2x font size)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(28.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(palette.bgCard)
-                    .border(2.dp, palette.accent.copy(alpha = 0.65f), RoundedCornerShape(20.dp))
-                    .padding(horizontal = 28.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(18.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(palette.accent.copy(alpha = 0.18f))
-                        .padding(12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.AccessTime,
-                        contentDescription = null,
-                        tint = palette.accent,
-                        modifier = Modifier.size(34.dp)
-                    )
-                }
-                Column {
-                    Text(
-                        text = "MENUJU KHUTBAH",
-                        color = palette.accent,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 2.sp
-                    )
-                    Text(
-                        text = formattedRem,
-                        color = palette.accentSecondary,
-                        fontSize = 46.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.ExtraBold,
-                        style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
-                    )
-                }
-            }
-
-            val jumatReminder = snapshot.settings.screenTexts.waktuJumatReminder.trim()
-            if (jumatReminder.isNotEmpty()) {
-                Text(
-                    text = "“$jumatReminder”",
-                    color = palette.textSecondary,
-                    fontSize = 40.sp,
-                    lineHeight = 48.sp,
-                    fontStyle = FontStyle.Italic,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
+        // Bottom Row: Left = Unified StateCountdownCard, Right = Quoted Reminder Text
+        EventFooterCountdownBar(
+            label = "MENUJU KHUTBAH",
+            valueText = formattedRem,
+            icon = Icons.Default.AccessTime,
+            reminderText = snapshot.settings.screenTexts.waktuJumatReminder
+        )
     }
 }
 
@@ -346,6 +299,29 @@ fun TarawihFullscreen(
         }
     }
 
+    val ramadhanStateCfg = remember(snapshot.settings) {
+        snapshot.settings.resolveStateSlideshow(SlideshowTargetState.TARAWIH)
+    }
+    val ramadhanSlides = remember(snapshot.settings) {
+        snapshot.settings.resolveSlidesForState(SlideshowTargetState.TARAWIH, allowEmptyWhenDisabled = true)
+    }
+
+    if (ramadhanStateCfg.enabled && ramadhanSlides.isNotEmpty()) {
+        StateSlideshowPlayer(
+            stateConfig = ramadhanStateCfg,
+            slides = ramadhanSlides,
+            snapshot = snapshot,
+            assetsRootDir = assetsRootDir,
+            isExpanded = true,
+            wrapSystemSlideWithHeader = false,
+            renderHudOverlay = true,
+            isLogoMenuOpen = isLogoMenuOpen,
+            onLogoClick = onLogoClick,
+            modifier = modifier.fillMaxSize()
+        )
+        return
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -380,13 +356,7 @@ fun TarawihFullscreen(
             )
         }
 
-        // Main Rotating Slide Area
-        val ramadhanStateCfg = remember(snapshot.settings) {
-            snapshot.settings.resolveStateSlideshow(SlideshowTargetState.TARAWIH)
-        }
-        val ramadhanSlides = remember(snapshot.settings) {
-            snapshot.settings.resolveSlidesForState(SlideshowTargetState.TARAWIH, allowEmptyWhenDisabled = true)
-        }
+        // Fallback Legacy Rotating Slide Area
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -395,18 +365,7 @@ fun TarawihFullscreen(
                 .background(palette.bgCard)
                 .border(1.5.dp, palette.border, RoundedCornerShape(24.dp))
         ) {
-            if (ramadhanStateCfg.enabled && ramadhanSlides.isNotEmpty()) {
-                StateSlideshowPlayer(
-                    stateConfig = ramadhanStateCfg,
-                    slides = ramadhanSlides,
-                    snapshot = snapshot,
-                    assetsRootDir = assetsRootDir,
-                    isExpanded = true,
-                    wrapSystemSlideWithHeader = false,
-                    renderHudOverlay = true,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
+            run {
                 AnimatedContent(
                     targetState = slideKinds[page.coerceIn(0, slideKinds.lastIndex)],
                     transitionSpec = { fadeIn(tween(500)) togetherWith fadeOut(tween(400)) },
@@ -449,68 +408,13 @@ fun TarawihFullscreen(
             }
         }
 
-        // Bottom Row: Left = Card Menuju Sholat Tarawih, Right = Quoted Reminder Text
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(28.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(palette.bgCard)
-                    .border(2.dp, palette.accent.copy(alpha = 0.65f), RoundedCornerShape(20.dp))
-                    .padding(horizontal = 28.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(18.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(palette.accent.copy(alpha = 0.18f))
-                        .padding(12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.AccessTime,
-                        contentDescription = null,
-                        tint = palette.accent,
-                        modifier = Modifier.size(34.dp)
-                    )
-                }
-                Column {
-                    Text(
-                        text = "MENUJU SHOLAT TARAWIH",
-                        color = palette.accent,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 2.sp
-                    )
-                    Text(
-                        text = formattedRem,
-                        color = palette.accentSecondary,
-                        fontSize = 46.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.ExtraBold,
-                        style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
-                    )
-                }
-            }
-
-            val tarawihReminder = snapshot.settings.screenTexts.tarawihReminder.trim()
-            if (tarawihReminder.isNotEmpty()) {
-                Text(
-                    text = "“$tarawihReminder”",
-                    color = palette.textSecondary,
-                    fontSize = 40.sp,
-                    lineHeight = 48.sp,
-                    fontStyle = FontStyle.Italic,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
+        // Bottom Row: Left = Unified StateCountdownCard, Right = Quoted Reminder Text
+        EventFooterCountdownBar(
+            label = "MENUJU SHOLAT TARAWIH",
+            valueText = formattedRem,
+            icon = Icons.Default.NightsStay,
+            reminderText = snapshot.settings.screenTexts.tarawihReminder
+        )
     }
 }
 
@@ -1053,6 +957,30 @@ fun HolidayAndQurbanFullscreen(
 
     val petugas = if (isIdulFitri) settings.idulFitri.petugas else settings.idulAdha.petugas
 
+    val holidayTargetState = if (isInfoQurbanOnly) null else if (isIdulFitri) SlideshowTargetState.IDUL_FITRI else SlideshowTargetState.IDUL_ADHA
+    val holidayStateCfg = remember(settings, holidayTargetState) {
+        holidayTargetState?.let { settings.resolveStateSlideshow(it) }
+    }
+    val holidaySlides = remember(settings, holidayTargetState) {
+        holidayTargetState?.let { settings.resolveSlidesForState(it, allowEmptyWhenDisabled = true) }.orEmpty()
+    }
+
+    if (holidayStateCfg != null && holidayStateCfg.enabled && holidaySlides.isNotEmpty()) {
+        StateSlideshowPlayer(
+            stateConfig = holidayStateCfg,
+            slides = holidaySlides,
+            snapshot = snapshot,
+            assetsRootDir = assetsRootDir,
+            isExpanded = true,
+            wrapSystemSlideWithHeader = false,
+            renderHudOverlay = true,
+            isLogoMenuOpen = isLogoMenuOpen,
+            onLogoClick = onLogoClick,
+            modifier = modifier.fillMaxSize()
+        )
+        return
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -1087,14 +1015,7 @@ fun HolidayAndQurbanFullscreen(
             )
         }
 
-        // Main Rotating Slide Area
-        val holidayTargetState = if (isInfoQurbanOnly) null else if (isIdulFitri) SlideshowTargetState.IDUL_FITRI else SlideshowTargetState.IDUL_ADHA
-        val holidayStateCfg = remember(settings, holidayTargetState) {
-            holidayTargetState?.let { settings.resolveStateSlideshow(it) }
-        }
-        val holidaySlides = remember(settings, holidayTargetState) {
-            holidayTargetState?.let { settings.resolveSlidesForState(it, allowEmptyWhenDisabled = true) }.orEmpty()
-        }
+        // Fallback Legacy Rotating Slide Area
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1103,18 +1024,7 @@ fun HolidayAndQurbanFullscreen(
                 .background(palette.bgCard)
                 .border(1.5.dp, palette.border, RoundedCornerShape(24.dp))
         ) {
-            if (holidayStateCfg != null && holidayStateCfg.enabled && holidaySlides.isNotEmpty()) {
-                StateSlideshowPlayer(
-                    stateConfig = holidayStateCfg,
-                    slides = holidaySlides,
-                    snapshot = snapshot,
-                    assetsRootDir = assetsRootDir,
-                    isExpanded = true,
-                    wrapSystemSlideWithHeader = false,
-                    renderHudOverlay = true,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
+            run {
                 AnimatedContent(
                     targetState = page,
                     transitionSpec = { fadeIn(tween(500)) togetherWith fadeOut(tween(400)) },
@@ -1168,81 +1078,27 @@ fun HolidayAndQurbanFullscreen(
             }
         }
 
-        // Bottom Row: Left = Event / Countdown Card, Right = Quoted Reminder Text
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(28.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(palette.bgCard)
-                    .border(2.dp, palette.accent.copy(alpha = 0.65f), RoundedCornerShape(20.dp))
-                    .padding(horizontal = 28.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(18.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(palette.accent.copy(alpha = 0.18f))
-                        .padding(12.dp)
-                ) {
-                    Icon(
-                        imageVector = if (remSec > 0) Icons.Default.AccessTime else Icons.Default.Celebration,
-                        contentDescription = null,
-                        tint = palette.accent,
-                        modifier = Modifier.size(34.dp)
-                    )
-                }
-                Column {
-                    Text(
-                        text = when {
-                            isInfoQurbanOnly -> "INFORMASI IBADAH"
-                            remSec > 0 -> "MENUJU SHOLAT IED"
-                            else -> "HARI RAYA"
-                        },
-                        color = palette.accent,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 2.sp
-                    )
-                    Text(
-                        text = when {
-                            remSec > 0 -> formattedRem
-                            isInfoQurbanOnly -> "QURBAN"
-                            isIdulFitri -> "IDUL FITRI"
-                            else -> "IDUL ADHA"
-                        },
-                        color = palette.accentSecondary,
-                        fontSize = 46.sp,
-                        fontFamily = if (remSec > 0) FontFamily.Monospace else FontFamily.SansSerif,
-                        fontWeight = FontWeight.ExtraBold,
-                        style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
-                    )
-                }
+        // Bottom Row: Left = Unified StateCountdownCard, Right = Quoted Reminder Text
+        EventFooterCountdownBar(
+            label = when {
+                isInfoQurbanOnly -> "INFORMASI IBADAH"
+                remSec > 0 -> "MENUJU SHOLAT IED"
+                else -> "HARI RAYA"
+            },
+            valueText = when {
+                remSec > 0 -> formattedRem
+                isInfoQurbanOnly -> "QURBAN"
+                isIdulFitri -> "IDUL FITRI"
+                else -> "IDUL ADHA"
+            },
+            icon = if (remSec > 0) Icons.Default.AccessTime else Icons.Default.Celebration,
+            isMonospaceValue = remSec > 0,
+            reminderText = when {
+                isInfoQurbanOnly -> settings.screenTexts.infoQurbanReminder
+                isIdulFitri -> settings.screenTexts.idulFitriReminder
+                else -> settings.screenTexts.idulAdhaReminder
             }
-
-            val holidayReminder = when {
-                isInfoQurbanOnly -> settings.screenTexts.infoQurbanReminder.trim()
-                isIdulFitri -> settings.screenTexts.idulFitriReminder.trim()
-                else -> settings.screenTexts.idulAdhaReminder.trim()
-            }
-            if (holidayReminder.isNotEmpty()) {
-                Text(
-                    text = "“$holidayReminder”",
-                    color = palette.textSecondary,
-                    fontSize = 40.sp,
-                    lineHeight = 48.sp,
-                    fontStyle = FontStyle.Italic,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
+        )
     }
 }
 
@@ -1704,6 +1560,14 @@ fun ScreenSaverFullscreen(
             HeaderClockCard(
                 now = snapshot.now,
                 clockStyle = snapshot.settings.brand.clockStyle
+            )
+            DateHudCard(
+                now = snapshot.now,
+                hijriFormatted = snapshot.hijriDate.formatted,
+                horizontalAlignment = Alignment.CenterHorizontally,
+                showHijri = false,
+                subtle = true,
+                modifier = Modifier.padding(top = 18.dp)
             )
         }
     }

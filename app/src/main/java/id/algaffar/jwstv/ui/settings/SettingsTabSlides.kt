@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,6 +82,7 @@ import id.algaffar.jwstv.domain.model.HudWidgetType
 import id.algaffar.jwstv.domain.model.OverlayRenderArea
 import id.algaffar.jwstv.domain.model.SlideItem
 import id.algaffar.jwstv.domain.model.SlideTextStyle
+import id.algaffar.jwstv.domain.model.SlideshowDisplayArea
 import id.algaffar.jwstv.domain.model.SlideshowGroup
 import id.algaffar.jwstv.domain.model.SlideshowOverlaySettings
 import id.algaffar.jwstv.domain.model.SlideshowTargetState
@@ -262,6 +264,7 @@ fun SlideSettingsTab(
     }
 
     var activeDrawer by remember { mutableStateOf<String?>(null) } // "library" | "states" | "rolling"
+    var librarySubTab by remember { mutableStateOf("slides") } // "slides" | "groups"
     var libraryFilter by remember { mutableStateOf("all") } // "all" | "system" | "upload" | "custom_text"
     var expandedStateKey by remember { mutableStateOf<String?>(SlideshowTargetState.STANDBY.key) }
     var expandedLibrarySlideId by remember { mutableStateOf<String?>(null) }
@@ -387,6 +390,8 @@ fun SlideSettingsTab(
                 LibrarySlideDrawerContent(
                     settings = settings,
                     slideLibrary = slideLibrary,
+                    librarySubTab = librarySubTab,
+                    onLibrarySubTabChange = { librarySubTab = it },
                     libraryFilter = libraryFilter,
                     expandedLibrarySlideId = expandedLibrarySlideId,
                     actions = actions,
@@ -427,7 +432,7 @@ fun SlideSettingsTab(
         "states" -> {
             HybridSideDrawer(
                 title = "State & Mode Tayang Slideshow",
-                subtitle = "${SlideshowTargetState.entries.size} mode tayang • Multi-checklist Slide & 9 Konten HUD (4 Sudut + Prioritas)",
+                subtitle = "${SlideshowTargetState.entries.size} mode tayang • Panggil Nama Group dari Library",
                 accentColor = Color(0xFFC084FC),
                 onDismiss = { activeDrawer = null }
             ) {
@@ -439,7 +444,11 @@ fun SlideSettingsTab(
                     onToggleExpandState = { key ->
                         expandedStateKey = if (expandedStateKey == key) null else key
                     },
-                    onUpdateStateConfig = ::updateStateConfig
+                    onUpdateStateConfig = ::updateStateConfig,
+                    onOpenLibraryGroups = {
+                        librarySubTab = "groups"
+                        activeDrawer = "library"
+                    }
                 )
             }
         }
@@ -620,6 +629,8 @@ private fun RollingSlideshowDrawerContent(
 private fun LibrarySlideDrawerContent(
     settings: AppStateSettings,
     slideLibrary: List<SlideItem>,
+    librarySubTab: String,
+    onLibrarySubTabChange: (String) -> Unit,
     libraryFilter: String,
     expandedLibrarySlideId: String?,
     actions: SettingsActions,
@@ -633,6 +644,24 @@ private fun LibrarySlideDrawerContent(
 ) {
     val palette = LocalJwsTheme.current
     val slideConfig = settings.slideConfig
+
+    GroupTabBar(
+        tabs = listOf(
+            GroupTabSpec("slides", "Daftar Slide (${slideLibrary.size})", Icons.Default.Collections),
+            GroupTabSpec("groups", "Group Slideshow & Konten HUD (${settings.slideGroups.size})", Icons.Default.Dashboard)
+        ),
+        selectedId = librarySubTab,
+        onSelect = onLibrarySubTabChange
+    )
+
+    if (librarySubTab == "groups") {
+        LibraryGroupManagerSection(
+            settings = settings,
+            slideLibrary = slideLibrary,
+            actions = actions
+        )
+        return
+    }
 
     // ==================== 1. PENGATURAN UMUM SLIDESHOW (INSIDE LIBRARY SLIDE) ====================
     HybridSectionCard(
@@ -852,6 +881,250 @@ private fun LibrarySlideDrawerContent(
     }
 }
 
+private fun isAreaDisplayGroup(group: SlideshowGroup): Boolean =
+    group.displayArea == SlideshowDisplayArea.SLIDESHOW_BOX.key
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LibraryGroupManagerSection(
+    settings: AppStateSettings,
+    slideLibrary: List<SlideItem>,
+    actions: SettingsActions
+) {
+    val groups = settings.slideGroups
+    var displayModeTab by remember { mutableStateOf("area") } // "area" | "fullscreen"
+    val isFullscreenTab = displayModeTab == "fullscreen"
+
+    val areaGroups = remember(groups) { groups.filter { isAreaDisplayGroup(it) } }
+    val fullscreenGroups = remember(groups) { groups.filter { !isAreaDisplayGroup(it) } }
+    val filteredGroups = if (isFullscreenTab) fullscreenGroups else areaGroups
+
+    var selectedGroupId by remember(filteredGroups) {
+        mutableStateOf(filteredGroups.firstOrNull()?.id)
+    }
+    LaunchedEffect(filteredGroups) {
+        if (filteredGroups.isEmpty()) {
+            selectedGroupId = null
+        } else if (selectedGroupId == null || filteredGroups.none { it.id == selectedGroupId }) {
+            selectedGroupId = filteredGroups.first().id
+        }
+    }
+
+    val selectedGroup = remember(filteredGroups, selectedGroupId) {
+        filteredGroups.firstOrNull { it.id == selectedGroupId }
+    }
+
+    fun updateGroup(updated: SlideshowGroup) {
+        actions.onUpdateSettings { prev ->
+            prev.withLibraryAndGroups(
+                updatedLibrary = slideLibrary,
+                updatedGroups = prev.slideGroups.map { if (it.id == updated.id) updated else it }
+            )
+        }
+    }
+
+    GroupTabBar(
+        tabs = listOf(
+            GroupTabSpec("area", "1. Group Tampilan Layar Utama (Area Slide) (${areaGroups.size})", Icons.Default.Monitor),
+            GroupTabSpec("fullscreen", "2. Group Tampilan Fullscreen (${fullscreenGroups.size})", Icons.Default.Layers)
+        ),
+        selectedId = displayModeTab,
+        onSelect = { displayModeTab = it }
+    )
+
+    HybridInfoBanner(
+        text = if (isFullscreenTab) {
+            "Kelola Nama Group, List Slide, dan seluruh Konten HUD untuk tampilan Fullscreen."
+        } else {
+            "Kelola Nama Group, List Slide, dan Konten HUD khusus untuk tampilan Layar Utama (Area Slide)."
+        },
+        accentColor = Color(0xFF38BDF8)
+    )
+
+    HybridSectionCard(
+        title = if (isFullscreenTab) {
+            "Daftar Group Tampilan Fullscreen (${filteredGroups.size})"
+        } else {
+            "Daftar Group Tampilan Layar Utama / Area Slide (${filteredGroups.size})"
+        },
+        subtitle = "Setiap group memiliki Nama Group, List Slide (centang), dan Konten HUD",
+        headerAction = {
+            HybridButton(
+                label = "Tambah Group",
+                icon = Icons.Default.Add,
+                isPrimary = true,
+                onClick = {
+                    val newId = "group_${System.currentTimeMillis()}"
+                    val newName = if (isFullscreenTab) {
+                        "Group Fullscreen ${filteredGroups.size + 1}"
+                    } else {
+                        "Group Layar Utama ${filteredGroups.size + 1}"
+                    }
+                    val defaultSlides = slideLibrary.filter { it.showInSlideshow }.map { it.id }
+                    val newGroup = SlideshowGroup(
+                        id = newId,
+                        name = newName,
+                        enabled = true,
+                        slideIds = defaultSlides,
+                        slides = slideLibrary.filter { it.id in defaultSlides },
+                        displayArea = if (isFullscreenTab) SlideshowDisplayArea.FULLSCREEN.key else SlideshowDisplayArea.SLIDESHOW_BOX.key,
+                        targetStates = emptyList(),
+                        hudItems = StateSlideshowConfig.defaultHudItemsForState(
+                            if (isFullscreenTab) "standby_slideshow" else SlideshowTargetState.STANDBY.key
+                        )
+                    )
+                    actions.onUpdateSettings { prev ->
+                        prev.withLibraryAndGroups(slideLibrary, prev.slideGroups + newGroup)
+                    }
+                    selectedGroupId = newId
+                }
+            )
+        }
+    ) {
+        if (filteredGroups.isEmpty()) {
+            Text(
+                text = if (isFullscreenTab) {
+                    "Belum ada Group Tampilan Fullscreen. Klik \"Tambah Group\" untuk membuat group baru."
+                } else {
+                    "Belum ada Group Tampilan Layar Utama (Area Slide). Klik \"Tambah Group\" untuk membuat group baru."
+                },
+                color = Color(0xFF94A3B8),
+                fontSize = 13.sp
+            )
+        } else {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                filteredGroups.forEach { grp ->
+                    val isSelected = grp.id == selectedGroup?.id
+                    HybridButton(
+                        label = "${grp.name.ifBlank { "Group Tanpa Nama" }} (${grp.resolvedSlideIds().size} slide)",
+                        isPrimary = isSelected,
+                        onClick = { selectedGroupId = grp.id }
+                    )
+                }
+            }
+        }
+    }
+
+    if (selectedGroup != null) {
+        val groupConfig = remember(selectedGroup) {
+            StateSlideshowConfig(
+                stateKey = selectedGroup.id,
+                enabled = selectedGroup.enabled,
+                groupId = selectedGroup.id,
+                slideIds = selectedGroup.resolvedSlideIds(),
+                overlayIds = selectedGroup.overlayIds,
+                hudItems = selectedGroup.hudItems.ifEmpty {
+                    StateSlideshowConfig.defaultHudItemsForState("standby_slideshow")
+                }
+            )
+        }
+        val resolvedSlides = remember(groupConfig.slideIds, slideLibrary) {
+            groupConfig.resolvedSlides(slideLibrary)
+        }
+
+        HybridSectionCard(
+            title = "Pengaturan Group: ${selectedGroup.name.ifBlank { "Group Tanpa Nama" }}",
+            subtitle = "Nama group, daftar slide, dan seluruh Tambahan Konten HUD",
+            headerAction = {
+                HybridButton(
+                    label = "Hapus Group",
+                    icon = Icons.Default.Delete,
+                    onClick = {
+                        actions.onUpdateSettings { prev ->
+                            val remaining = prev.slideGroups.filterNot { it.id == selectedGroup.id }
+                            val clearedStates = prev.stateSlideshows.mapValues { (_, cfg) ->
+                                if (cfg.groupId == selectedGroup.id) cfg.copy(groupId = null) else cfg
+                            }
+                            prev.copy(slideGroups = remaining, stateSlideshows = clearedStates)
+                        }
+                    }
+                )
+            }
+        ) {
+            HybridTextInput(
+                label = "Nama Group Slideshow",
+                value = selectedGroup.name,
+                onValueChange = { newName ->
+                    updateGroup(selectedGroup.copy(name = newName))
+                }
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Daftar Slide Group (${resolvedSlides.size} dipilih):",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                HybridButton(
+                    label = "Pilih Semua",
+                    onClick = {
+                        val allIds = slideLibrary.map { it.id }
+                        updateGroup(selectedGroup.copy(slideIds = allIds, slides = slideLibrary))
+                    }
+                )
+                HybridButton(
+                    label = "Kosongkan",
+                    onClick = {
+                        updateGroup(selectedGroup.copy(slideIds = emptyList(), slides = emptyList()))
+                    }
+                )
+            }
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                slideLibrary.forEach { slide ->
+                    val selected = slide.id in groupConfig.slideIds
+                    HybridButton(
+                        label = (if (selected) "✓ " else "") + resolveSlideDisplayName(slide),
+                        isPrimary = selected,
+                        onClick = {
+                            val nextIds = if (selected) {
+                                groupConfig.slideIds.filterNot { it == slide.id }
+                            } else {
+                                groupConfig.slideIds + slide.id
+                            }
+                            updateGroup(
+                                selectedGroup.copy(
+                                    slideIds = nextIds,
+                                    slides = slideLibrary.filter { it.id in nextIds }
+                                )
+                            )
+                        }
+                    )
+                }
+            }
+
+            StateHudEditor(
+                config = groupConfig,
+                floatingOverlays = settings.floatingOverlays,
+                isAreaMode = !isFullscreenTab,
+                onUpdateConfig = { nextCfg ->
+                    updateGroup(
+                        selectedGroup.copy(
+                            slideIds = nextCfg.slideIds,
+                            overlayIds = nextCfg.overlayIds,
+                            hudItems = nextCfg.hudItems
+                        )
+                    )
+                }
+            )
+        }
+    }
+}
+
 @Composable
 private fun StateSlideshowDrawerContent(
     settings: AppStateSettings,
@@ -859,12 +1132,24 @@ private fun StateSlideshowDrawerContent(
     expandedStateKey: String?,
     actions: SettingsActions,
     onToggleExpandState: (String) -> Unit,
-    onUpdateStateConfig: (SlideshowTargetState, StateSlideshowConfig) -> Unit
+    onUpdateStateConfig: (SlideshowTargetState, StateSlideshowConfig) -> Unit,
+    onOpenLibraryGroups: () -> Unit
 ) {
     HybridInfoBanner(
-        text = "Setiap State / Mode Tayang memilih banyak slide (multi-checklist) dari Library Slide dan mengatur 9 Konten HUD (Tampil/Hide, Posisi 4 Sudut & Prioritas). Jika 2 HUD berada di sudut yang sama, HUD dengan prioritas lebih rendah otomatis digeser agar tidak bertumpuk.",
+        text = "Pilih dan panggil Nama Group Slideshow yang sudah dikelola di Library Slideshow → Group Slideshow & Konten HUD. Pengaturan slide & Konten HUD tidak perlu diatur ulang di sini.",
         accentColor = Color(0xFF38BDF8)
     )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End
+    ) {
+        HybridButton(
+            label = "Kelola Group di Library",
+            icon = Icons.Default.Dashboard,
+            isPrimary = true,
+            onClick = onOpenLibraryGroups
+        )
+    }
     SlideshowTargetState.entries.forEach { targetState ->
         val config = remember(settings, targetState) {
             settings.resolveStateSlideshow(targetState)
@@ -876,7 +1161,13 @@ private fun StateSlideshowDrawerContent(
             slideLibrary = slideLibrary,
             isExpanded = expandedStateKey == targetState.key,
             onToggleExpand = { onToggleExpandState(targetState.key) },
-            onUpdateConfig = { updated -> onUpdateStateConfig(targetState, updated) }
+            onUpdateConfig = { updated -> onUpdateStateConfig(targetState, updated) },
+            onSelectGroup = { groupId, isAreaSlide ->
+                actions.onUpdateSettings { prev ->
+                    prev.assignGroupToState(targetState.key, groupId, isAreaSlide = isAreaSlide)
+                }
+            },
+            onOpenLibraryGroups = onOpenLibraryGroups
         )
     }
 }
@@ -890,16 +1181,25 @@ private fun StateSlideshowAccordionCard(
     slideLibrary: List<SlideItem>,
     isExpanded: Boolean,
     onToggleExpand: () -> Unit,
-    onUpdateConfig: (StateSlideshowConfig) -> Unit
+    onUpdateConfig: (StateSlideshowConfig) -> Unit,
+    onSelectGroup: (String?, Boolean) -> Unit,
+    onOpenLibraryGroups: () -> Unit
 ) {
     val palette = LocalJwsTheme.current
+    var activeSurface by remember(targetState.key) {
+        mutableStateOf(if (targetState.supportsDualPresentation) "area" else "fullscreen")
+    }
+    val isAreaSurface = targetState.supportsDualPresentation && activeSurface == "area"
     val resolvedSlides = remember(config.slideIds, slideLibrary) {
         config.resolvedSlides(slideLibrary)
     }
-    val activeHudCount = remember(config.hudItems) {
-        config.normalizedHudItems().count { it.visible }
+    val boundGroupId = if (isAreaSurface) config.areaGroupId else config.groupId
+    val boundGroup = remember(settings.slideGroups, boundGroupId) {
+        boundGroupId?.let { gid -> settings.slideGroups.firstOrNull { it.id == gid } }
     }
-    var activeTab by remember(targetState.key) { mutableStateOf("slides") } // "slides" | "hud"
+    val activeHudCount = remember(config.hudItems, targetState.supportsHud) {
+        if (!targetState.supportsHud) 0 else config.normalizedHudItems().count { it.visible }
+    }
 
     Column(
         modifier = Modifier
@@ -954,6 +1254,19 @@ private fun StateSlideshowAccordionCard(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xFFC084FC).copy(alpha = 0.16f))
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = boundGroup?.name?.ifBlank { "Group" } ?: "Default",
+                            color = Color(0xFFC084FC),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
                             .background(Color(0xFF38BDF8).copy(alpha = 0.14f))
                             .padding(horizontal = 7.dp, vertical = 2.dp)
                     ) {
@@ -964,23 +1277,25 @@ private fun StateSlideshowAccordionCard(
                             fontWeight = FontWeight.Bold
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFF10B981).copy(alpha = 0.14f))
-                            .padding(horizontal = 7.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "$activeHudCount HUD",
-                            color = Color(0xFF10B981),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                    if (targetState.supportsHud) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0xFF10B981).copy(alpha = 0.14f))
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "$activeHudCount HUD",
+                                color = Color(0xFF10B981),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
                 Text(
                     text = if (config.enabled) {
-                        "State aktif • ${config.totalDurationSecondsFor(settings)} dtk total siklus"
+                        "Group: ${boundGroup?.name ?: "Default"} • ${config.totalDurationSecondsFor(settings)} dtk total siklus"
                     } else {
                         "State dinonaktifkan"
                     },
@@ -1016,153 +1331,77 @@ private fun StateSlideshowAccordionCard(
                     }
                 )
 
-                GroupTabBar(
-                    tabs = listOf(
-                        GroupTabSpec("slides", "List Slide (${resolvedSlides.size})", Icons.Default.Collections),
-                        GroupTabSpec("hud", "Konten HUD ($activeHudCount/9)", Icons.Default.Dashboard)
-                    ),
-                    selectedId = activeTab,
-                    onSelect = { activeTab = it }
-                )
+                if (targetState.supportsDualPresentation) {
+                    GroupTabBar(
+                        tabs = listOf(
+                            GroupTabSpec("area", "1. Layar Utama (Area Slide)", Icons.Default.Monitor),
+                            GroupTabSpec("fullscreen", "2. Slide Fullscreen", Icons.Default.Layers)
+                        ),
+                        selectedId = activeSurface,
+                        onSelect = { activeSurface = it }
+                    )
+                }
 
-                if (activeTab == "slides") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Multi-Checklist dari Library Slide:",
-                            color = Color.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f)
-                        )
+                if (!targetState.supportsHud) {
+                    HybridInfoBanner(
+                        text = "State ${targetState.label} hanya memutar daftar slide dari Group yang dipanggil tanpa Tambahan Konten HUD.",
+                        accentColor = Color(0xFFFBBF24)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isAreaSurface) {
+                            "Panggil Group Tampilan Layar Utama (Area Slide):"
+                        } else {
+                            "Panggil Group Tampilan Fullscreen:"
+                        },
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    HybridButton(
+                        label = "Kelola Group di Library",
+                        icon = Icons.Default.Dashboard,
+                        onClick = onOpenLibraryGroups
+                    )
+                }
+
+                val matchingGroups = settings.slideGroups.filter { grp ->
+                    if (isAreaSurface) isAreaDisplayGroup(grp) else !isAreaDisplayGroup(grp)
+                }
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HybridButton(
+                        label = (if (boundGroup == null) "✓ " else "") + "Default (Semua Slide Aktif)",
+                        isPrimary = boundGroup == null,
+                        onClick = { onSelectGroup(null, isAreaSurface) }
+                    )
+                    matchingGroups.forEach { grp ->
+                        val isSelected = boundGroup?.id == grp.id
                         HybridButton(
-                            label = "Pilih Semua",
-                            onClick = {
-                                onUpdateConfig(config.copy(slideIds = slideLibrary.map { it.id }))
-                            }
-                        )
-                        HybridButton(
-                            label = "Default",
-                            onClick = {
-                                onUpdateConfig(
-                                    config.copy(slideIds = SlideItem.defaultSystemSlides().map { it.id })
-                                )
-                            }
-                        )
-                        HybridButton(
-                            label = "Kosongkan",
-                            onClick = {
-                                onUpdateConfig(config.copy(slideIds = emptyList()))
-                            }
+                            label = (if (isSelected) "✓ " else "") + "${grp.name.ifBlank { "Group" }} (${grp.resolvedSlideIds().size} slide)",
+                            isPrimary = isSelected,
+                            onClick = { onSelectGroup(grp.id, isAreaSurface) }
                         )
                     }
-
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        slideLibrary.forEach { slide ->
-                            val selectedIndex = config.slideIds.indexOf(slide.id)
-                            val isSelected = selectedIndex >= 0
-                            val meta = slideMetaFor(slide.type)
-                            LibrarySlidePickChip(
-                                orderNumber = if (isSelected) selectedIndex + 1 else null,
-                                slideName = resolveSlideDisplayName(slide),
-                                durationSec = slide.duration,
-                                badge = meta.shortBadge,
-                                accent = meta.accent,
-                                isDisabledInLibrary = !slide.showInSlideshow,
-                                onToggle = {
-                                    val nextIds = if (isSelected) {
-                                        config.slideIds.filterNot { it == slide.id }
-                                    } else {
-                                        config.slideIds + slide.id
-                                    }
-                                    onUpdateConfig(config.copy(slideIds = nextIds))
-                                }
-                            )
-                        }
-                    }
-
-                    if (resolvedSlides.size > 1) {
-                        Text(
-                            text = "Urutan Tayang Slide (${resolvedSlides.size} dipilih):",
-                            color = Color(0xFF94A3B8),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            resolvedSlides.forEachIndexed { idx, slide ->
-                                val meta = slideMetaFor(slide.type)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(TvSurfaceRow)
-                                        .border(1.dp, TvSurfaceBorder, RoundedCornerShape(10.dp))
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        text = "#${idx + 1}",
-                                        color = meta.accent,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
-                                    Text(
-                                        text = resolveSlideDisplayName(slide),
-                                        color = Color.White,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.weight(1f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${slide.duration}d",
-                                        color = Color(0xFF94A3B8),
-                                        fontSize = 12.sp
-                                    )
-                                    HybridButton(
-                                        label = "Naik",
-                                        icon = Icons.Default.ArrowUpward,
-                                        enabled = idx > 0,
-                                        onClick = {
-                                            val list = config.slideIds.toMutableList()
-                                            if (idx in 1 until list.size) {
-                                                val item = list.removeAt(idx)
-                                                list.add(idx - 1, item)
-                                                onUpdateConfig(config.copy(slideIds = list))
-                                            }
-                                        }
-                                    )
-                                    HybridButton(
-                                        label = "Turun",
-                                        icon = Icons.Default.ArrowDownward,
-                                        enabled = idx < resolvedSlides.lastIndex,
-                                        onClick = {
-                                            val list = config.slideIds.toMutableList()
-                                            if (idx in 0 until list.lastIndex) {
-                                                val item = list.removeAt(idx)
-                                                list.add(idx + 1, item)
-                                                onUpdateConfig(config.copy(slideIds = list))
-                                            }
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    StateHudEditor(
-                        config = config,
-                        floatingOverlays = settings.floatingOverlays,
-                        onUpdateConfig = onUpdateConfig
+                }
+                if (matchingGroups.isEmpty()) {
+                    Text(
+                        text = if (isAreaSurface) {
+                            "Belum ada Group Tampilan Layar Utama (Area Slide) di Library."
+                        } else {
+                            "Belum ada Group Tampilan Fullscreen di Library."
+                        },
+                        color = Color(0xFF94A3B8),
+                        fontSize = 12.sp
                     )
                 }
             }
@@ -1175,9 +1414,17 @@ private fun StateSlideshowAccordionCard(
 private fun StateHudEditor(
     config: StateSlideshowConfig,
     floatingOverlays: List<FloatingOverlayItem>,
+    isAreaMode: Boolean = false,
     onUpdateConfig: (StateSlideshowConfig) -> Unit
 ) {
     val normalizedHuds = remember(config.hudItems) { config.normalizedHudItems() }
+    val visibleHudDefs = remember(normalizedHuds, isAreaMode) {
+        if (isAreaMode) {
+            normalizedHuds.filter { it.widgetType in HudWidgetType.AREA_HUD_WIDGET_TYPES }
+        } else {
+            normalizedHuds
+        }
+    }
     val hudPlan = remember(config) { resolveHudLayoutPlan(config) }
 
     fun updateHudItem(type: HudWidgetType, transform: (HudItemConfig) -> HudItemConfig) {
@@ -1189,11 +1436,15 @@ private fun StateHudEditor(
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         HybridInfoBanner(
-            text = "Atur Tampil/Hide, Posisi 4 Sudut, dan Prioritas (1 = tertinggi). Jika 2+ HUD berada di sudut yang sama, HUD berprioritas lebih rendah otomatis digeser ke samping/atas/bawah agar tidak saling menimpa.",
+            text = if (isAreaMode) {
+                "Konten HUD khusus Layar Utama (Area Slide): QR Infaq, QR Keuangan, dan List Overlay."
+            } else {
+                "Atur Tampil/Hide, Posisi 6 Slot, dan Prioritas (1 = tertinggi). Jika 2+ HUD berada di posisi yang sama, HUD berprioritas lebih rendah otomatis digeser agar tidak saling menimpa."
+            },
             accentColor = Color(0xFF10B981)
         )
 
-        normalizedHuds.forEach { hud ->
+        visibleHudDefs.forEach { hud ->
             val widget = hud.widgetType ?: return@forEach
             val cornerEntries = hudPlan.entriesFor(hud.normalizedPosition)
             val resolvedEntry = cornerEntries.firstOrNull { it.widget == widget }
@@ -1229,9 +1480,11 @@ private fun StateHudEditor(
                         val statusText = when {
                             !hud.visible -> "Disembunyikan (Hide)"
                             widget == HudWidgetType.CAROUSEL_PRAYER_HORIZONTAL -> {
-                                val edge = if (hud.normalizedPosition == SlideshowGroup.POS_TOP_LEFT ||
-                                    hud.normalizedPosition == SlideshowGroup.POS_TOP_RIGHT
-                                ) "Tepi Atas (Full Width)" else "Tepi Bawah (Full Width)"
+                                val edge = if (hud.normalizedPosition.startsWith("top")) {
+                                    "Tepi Atas (Full Width)"
+                                } else {
+                                    "Tepi Bawah (Full Width)"
+                                }
                                 "Tampil • $edge • Prioritas #${hud.normalizedPriority}"
                             }
                             higherOwner != null ->
@@ -1257,7 +1510,7 @@ private fun StateHudEditor(
 
                 if (hud.visible) {
                     Text(
-                        text = "POSISI SUDUT",
+                        text = "POSISI HUD",
                         color = Color(0xFF94A3B8),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
@@ -1265,8 +1518,10 @@ private fun StateHudEditor(
                     HybridSegmentedRow(
                         options = listOf(
                             SlideshowGroup.POS_TOP_LEFT to "Kiri Atas",
+                            SlideshowGroup.POS_TOP_CENTER to "Tengah Atas",
                             SlideshowGroup.POS_TOP_RIGHT to "Kanan Atas",
                             SlideshowGroup.POS_BOTTOM_LEFT to "Kiri Bawah",
+                            SlideshowGroup.POS_BOTTOM_CENTER to "Tengah Bawah",
                             SlideshowGroup.POS_BOTTOM_RIGHT to "Kanan Bawah"
                         ),
                         selectedId = hud.normalizedPosition,
@@ -1974,55 +2229,5 @@ private fun TextSlideContentEditor(
                 modifier = Modifier.fillMaxWidth()
             )
         }
-    }
-}
-
-@Composable
-private fun SlideModeToggleChip(
-    label: String,
-    checked: Boolean,
-    accent: Color,
-    onToggle: () -> Unit
-) {
-    val focusRequester = remember { FocusRequester() }
-    var isFocused by remember { mutableStateOf(false) }
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(
-                if (checked) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.05f)
-            )
-            .border(
-                width = if (isFocused) 2.5.dp else 1.dp,
-                color = when {
-                    isFocused -> TvFocusCyan
-                    checked -> accent
-                    else -> Color(0xFF475569)
-                },
-                shape = RoundedCornerShape(10.dp)
-            )
-            .focusRequester(focusRequester)
-            .syncHoverToFocus(focusRequester)
-            .onFocusChanged { isFocused = it.isFocused }
-            .focusable()
-            .clickable { onToggle() }
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        if (checked) {
-            Icon(
-                imageVector = Icons.Default.Check,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(15.dp)
-            )
-        }
-        Text(
-            text = label,
-            color = if (checked) Color.White else Color(0xFF94A3B8),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold
-        )
     }
 }

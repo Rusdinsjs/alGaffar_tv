@@ -85,6 +85,9 @@ import id.algaffar.jwstv.domain.model.SlideshowTargetState
 import id.algaffar.jwstv.ui.JwsRuntimeSnapshot
 import id.algaffar.jwstv.ui.components.clock.ArtisticClock
 import id.algaffar.jwstv.ui.components.clock.ClockVariant
+import id.algaffar.jwstv.ui.components.hud.FlipCountdown
+import id.algaffar.jwstv.ui.components.hud.SmallCornerClockHud
+import id.algaffar.jwstv.ui.components.hud.StateCountdownCard
 import id.algaffar.jwstv.ui.screens.standby.StateSlideshowPlayer
 import id.algaffar.jwstv.ui.screens.standby.resolveHudLayoutPlan
 import id.algaffar.jwstv.ui.screens.standby.HeaderClockCard
@@ -478,6 +481,9 @@ private data class AdzanHorizonTheme(
 @Composable
 fun AdzanFullscreen(
     snapshot: JwsRuntimeSnapshot,
+    assetsRootDir: File? = null,
+    isLogoMenuOpen: Boolean = false,
+    onLogoClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val activePrayer = snapshot.tickResult.activePrayerId ?: PrayerId.DHUHR
@@ -541,7 +547,7 @@ fun AdzanFullscreen(
                 horizonStops = listOf(
                     0.0f to Color(0xFFFBBF24),
                     0.25f to Color(0xFFEF4444),
-                    0.60f to Color(0xFF4C1D95),
+                    0.60f to Color(0xFF14532D),
                     1.0f to Color(0xFF020617)
                 ),
                 glowColor = Color(0xFFFBBF24).copy(alpha = 0.25f),
@@ -890,48 +896,30 @@ fun AdzanFullscreen(
             }
         }
 
-        // Bottom-Right CountdownBadge ("DURASI ADZAN", matching CountdownBadge.tsx)
-        Row(
+        // Top-Left Mosque Brand Header & Top-Right Small Corner Clock HUD
+        FullscreenBrandHeader(
+            brand = snapshot.settings.brand,
+            assetsRootDir = assetsRootDir,
+            isLogoMenuOpen = isLogoMenuOpen,
+            onLogoClick = onLogoClick,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(start = 36.dp, top = 20.dp)
+        )
+        SmallCornerClockHud(
+            now = snapshot.now,
+            modifier = Modifier.align(Alignment.TopEnd)
+        )
+
+        // Bottom-Right Canonical Countdown Card ("DURASI ADZAN")
+        StateCountdownCard(
+            valueText = formattedRem,
+            label = "DURASI ADZAN",
+            icon = Icons.Default.VolumeUp,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(32.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(Color(0xFF0F172A).copy(alpha = 0.78f))
-                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(28.dp))
-                .padding(horizontal = 28.dp, vertical = 18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(20.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(theme.accentEnd.copy(alpha = 0.20f))
-                    .padding(12.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.VolumeUp,
-                    contentDescription = null,
-                    tint = theme.accentStart,
-                    modifier = Modifier.size(32.dp)
-                )
-            }
-            Column {
-                Text(
-                    text = "DURASI ADZAN",
-                    color = Color.White.copy(alpha = 0.55f),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 3.sp
-                )
-                Text(
-                    text = formattedRem,
-                    color = Color.White,
-                    fontSize = 46.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Black
-                )
-            }
-        }
+        )
     }
 }
 
@@ -973,8 +961,6 @@ fun SimpleStateOverlayFullscreen(
     val palette = LocalJwsTheme.current
     val isPerformanceMode = LocalPerformanceMode.current
     val remSec = snapshot.tickResult.countdownSeconds.coerceAtLeast(0L)
-    val totalSec = snapshot.tickResult.totalStageSeconds.coerceAtLeast(1L)
-    val progress = (remSec.toFloat() / totalSec.toFloat()).coerceIn(0f, 1f)
     val formattedRem = String.format(Locale.US, "%02d:%02d", remSec / 60L, remSec % 60L)
     val resolvedBg = remember(backgroundImagePath, assetsRootDir) {
         resolveMediaPreview(backgroundImagePath, assetsRootDir)
@@ -1284,51 +1270,12 @@ fun SimpleStateOverlayFullscreen(
                 )
             }
 
-            // Bottom-Left: Compact Bold Countdown Pill (1.5x font, no underline, tighter padding)
-            val pillBg = if (palette.isLight) palette.bgPrimary else Color.White
-            val pillText = if (palette.isLight) Color.White else palette.bgPrimary
-            val pillAccent = if (palette.isLight) palette.accent else palette.bgSecondary
-
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50.dp))
-                    .background(pillBg)
-                    .border(2.dp, secondaryRibbonColor.copy(alpha = 0.55f), RoundedCornerShape(50.dp))
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(effectiveAccent.copy(alpha = 0.18f))
-                        .padding(8.dp)
-                ) {
-                    Icon(
-                        imageVector = stageIcon,
-                        contentDescription = null,
-                        tint = pillAccent,
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
-                Column {
-                    Text(
-                        text = "SISA WAKTU",
-                        color = pillText.copy(alpha = 0.72f),
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 2.sp
-                    )
-                    Text(
-                        text = formattedRem,
-                        color = pillText,
-                        fontSize = 54.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
-                    )
-                }
-            }
+            // Bottom-Left: Canonical Reusable Countdown Card (identical across all states)
+            StateCountdownCard(
+                valueText = formattedRem,
+                label = countdownLabel.ifBlank { "SISA WAKTU" },
+                icon = stageIcon
+            )
         }
 
         // 4. Top-Right Clock Card matching Standby size (480x180dp) & selected clockStyle
@@ -1445,6 +1392,9 @@ private data class IqomahThemeConfig(
 @Composable
 fun IqomahFullscreen(
     snapshot: JwsRuntimeSnapshot,
+    assetsRootDir: File? = null,
+    isLogoMenuOpen: Boolean = false,
+    onLogoClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tick = snapshot.tickResult
@@ -1480,10 +1430,10 @@ fun IqomahFullscreen(
                 accentEnd = Color(0xFFFB7185)
             )
             PrayerId.MAGHRIB -> IqomahThemeConfig(
-                gradientStops = listOf(Color(0xFF020617), Color(0xFF4C0519), Color(0xFF881337)),
-                glowColor = Color(0xFFF43F5E).copy(alpha = 0.30f),
-                accentStart = Color(0xFFFB7185),
-                accentEnd = Color(0xFFF472B6)
+                gradientStops = listOf(Color(0xFF020617), Color(0xFF7C2D12), Color(0xFFB45309)),
+                glowColor = Color(0xFFF59E0B).copy(alpha = 0.30f),
+                accentStart = Color(0xFFFCD34D),
+                accentEnd = Color(0xFFF97316)
             )
             else -> IqomahThemeConfig(
                 gradientStops = listOf(Color(0xFF020617), Color(0xFF1E1B4B), Color(0xFF312E81)),
@@ -1498,7 +1448,7 @@ fun IqomahFullscreen(
         val infiniteTransition = rememberInfiniteTransition(label = "IqomahPulse")
         val animated by infiniteTransition.animateFloat(
             initialValue = 1.0f,
-            targetValue = 1.04f,
+            targetValue = 1.03f,
             animationSpec = infiniteRepeatable(
                 animation = tween(750, easing = LinearEasing),
                 repeatMode = RepeatMode.Reverse
@@ -1539,12 +1489,27 @@ fun IqomahFullscreen(
             }
         }
 
-        // Center Content
+        // Top-Left Mosque Brand Header & Top-Right Small Corner Clock HUD
+        FullscreenBrandHeader(
+            brand = snapshot.settings.brand,
+            assetsRootDir = assetsRootDir,
+            isLogoMenuOpen = isLogoMenuOpen,
+            onLogoClick = onLogoClick,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(start = 36.dp, top = 20.dp)
+        )
+        SmallCornerClockHud(
+            now = snapshot.now,
+            modifier = Modifier.align(Alignment.TopEnd)
+        )
+
+        // Lowered Center Content (clear breathing space below Header)
         Column(
             modifier = Modifier
-                .align(Alignment.Center)
-                .fillMaxWidth()
-                .padding(horizontal = 48.dp, vertical = 16.dp),
+                .align(Alignment.TopCenter)
+                .fillMaxSize()
+                .padding(start = 48.dp, end = 48.dp, top = 148.dp, bottom = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Header Label: — [Timer] MENUNGGU —
@@ -1562,14 +1527,15 @@ fun IqomahFullscreen(
                     imageVector = Icons.Default.Schedule,
                     contentDescription = null,
                     tint = theme.accentStart,
-                    modifier = Modifier.size(52.dp)
+                    modifier = Modifier.size(44.dp)
                 )
                 Text(
                     text = "MENUNGGU",
                     color = theme.accentStart.copy(alpha = 0.85f),
-                    fontSize = 56.sp,
+                    fontSize = 46.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 20.sp
+                    letterSpacing = 18.sp,
+                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
                 )
                 Box(
                     modifier = Modifier
@@ -1579,34 +1545,34 @@ fun IqomahFullscreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Main Title: IQOMAH [SHOLAT]
             Row(
-                horizontalArrangement = Arrangement.spacedBy(28.dp),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "IQOMAH",
                     color = Color.White,
-                    fontSize = 172.sp,
+                    fontSize = 128.sp,
                     fontWeight = FontWeight.Black,
-                    letterSpacing = (-4).sp,
+                    letterSpacing = (-3).sp,
                     maxLines = 1,
                     softWrap = false,
-                    modifier = Modifier.tightTextBounds(172.sp),
+                    modifier = Modifier.tightTextBounds(128.sp),
                     style = TextStyle(
                         platformStyle = PlatformTextStyle(includeFontPadding = false)
                     )
                 )
                 Text(
                     text = prayerLabel.uppercase(),
-                    modifier = Modifier.tightTextBounds(172.sp),
+                    modifier = Modifier.tightTextBounds(128.sp),
                     style = TextStyle(
                         brush = Brush.horizontalGradient(listOf(theme.accentStart, theme.accentEnd)),
-                        fontSize = 172.sp,
+                        fontSize = 128.sp,
                         fontWeight = FontWeight.Black,
-                        letterSpacing = (-4).sp,
+                        letterSpacing = (-3).sp,
                         platformStyle = PlatformTextStyle(includeFontPadding = false)
                     ),
                     maxLines = 1,
@@ -1614,61 +1580,19 @@ fun IqomahFullscreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
-            // Massive Countdown Timer (MM : SS) — 1.1x scaled (607.sp)
-            Row(
-                modifier = Modifier
-                    .graphicsLayer {
-                        scaleX = warningPulseScale
-                        scaleY = warningPulseScale
-                    },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Text(
-                    text = mins,
-                    color = Color.White,
-                    fontSize = 607.sp,
-                    fontWeight = FontWeight.Black,
-                    fontFamily = FontFamily.SansSerif,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.tightTextBounds(607.sp),
-                    style = TextStyle(
-                        platformStyle = PlatformTextStyle(includeFontPadding = false),
-                        fontFeatureSettings = "tnum"
-                    )
-                )
-                Text(
-                    text = ":",
-                    color = Color.White.copy(alpha = 0.80f),
-                    fontSize = 554.sp,
-                    fontWeight = FontWeight.Black,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp)
-                        .tightTextBounds(554.sp),
-                    style = TextStyle(
-                        platformStyle = PlatformTextStyle(includeFontPadding = false)
-                    )
-                )
-                Text(
-                    text = secs,
-                    color = Color.White,
-                    fontSize = 607.sp,
-                    fontWeight = FontWeight.Black,
-                    fontFamily = FontFamily.SansSerif,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.tightTextBounds(607.sp),
-                    style = TextStyle(
-                        platformStyle = PlatformTextStyle(includeFontPadding = false),
-                        fontFeatureSettings = "tnum"
-                    )
-                )
-            }
+            // 1.3x 3D Mechanical Split-Flap (Plif-Plof) Countdown without MENIT/DETIK labels
+            FlipCountdown(
+                minutesText = mins,
+                secondsText = secs,
+                isWarning = isWarning,
+                glowColor = theme.glowColor,
+                modifier = Modifier.graphicsLayer {
+                    scaleX = warningPulseScale
+                    scaleY = warningPulseScale
+                }
+            )
 
             Spacer(modifier = Modifier.height(24.dp))
 
@@ -1684,7 +1608,7 @@ fun IqomahFullscreen(
                             .clip(RoundedCornerShape(28.dp))
                             .background(Color(0xFF450A0A).copy(alpha = 0.88f))
                             .border(2.dp, Color(0xFFEF4444).copy(alpha = 0.60f), RoundedCornerShape(28.dp))
-                            .padding(horizontal = 40.dp, vertical = 24.dp),
+                            .padding(horizontal = 40.dp, vertical = 20.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(24.dp)
                     ) {
@@ -1692,15 +1616,17 @@ fun IqomahFullscreen(
                             imageVector = Icons.Default.Warning,
                             contentDescription = null,
                             tint = Color(0xFFEF4444),
-                            modifier = Modifier.size(64.dp)
+                            modifier = Modifier.size(56.dp)
                         )
                         Text(
                             text = iqomahWarningText,
                             color = Color(0xFFFECACA),
-                            fontSize = 44.sp,
-                            lineHeight = 56.sp,
+                            fontSize = 40.sp,
+                            lineHeight = 50.sp,
                             fontWeight = FontWeight.ExtraBold,
                             textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -1709,19 +1635,21 @@ fun IqomahFullscreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(32.dp))
+                        .clip(RoundedCornerShape(30.dp))
                         .background(Color.Black.copy(alpha = 0.40f))
-                        .border(1.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(32.dp))
-                        .padding(horizontal = 56.dp, vertical = 32.dp),
+                        .border(1.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(30.dp))
+                        .padding(horizontal = 48.dp, vertical = 22.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = iqomahHadithText,
                         color = Color.White.copy(alpha = 0.92f),
-                        fontSize = 48.sp,
-                        lineHeight = 64.sp,
+                        fontSize = 42.sp,
+                        lineHeight = 56.sp,
                         fontStyle = FontStyle.Italic,
-                        textAlign = TextAlign.Center
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -1747,32 +1675,5 @@ private fun Modifier.tightTextBounds(fontSize: TextUnit): Modifier = layout { me
         layout(placeable.width, tightHeight) {
             placeable.placeRelative(0, -visualTop)
         }
-    }
-}
-
-@Composable
-private fun OfficerChip(role: String, name: String) {
-    val palette = LocalJwsTheme.current
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(palette.bgCard)
-            .border(1.dp, palette.border, RoundedCornerShape(14.dp))
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Icon(
-            imageVector = Icons.Default.Person,
-            contentDescription = null,
-            tint = palette.accent,
-            modifier = Modifier.size(22.dp)
-        )
-        Text(
-            text = "$role: $name",
-            color = palette.textPrimary,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold
-        )
     }
 }

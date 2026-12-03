@@ -114,25 +114,11 @@ fun StandbyScreen(
                             modifier = Modifier.size(width = 1440.dp, height = 675.dp)
                         )
 
-                        Column(
+                        StandbyInfoAndNextPrayerGroup(
+                            snapshot = snapshot,
+                            isColumn = true,
                             modifier = Modifier.size(width = 480.dp, height = 675.dp)
-                        ) {
-                            MosqueInfoRotatorCard(
-                                infoItems = settings.mosqueInfoList,
-                                modifier = Modifier.size(width = 480.dp, height = 225.dp)
-                            )
-                            IslamicFastingAndPhbiRotatorCard(
-                                fastingInfo = snapshot.fastingInfo,
-                                upcomingEvents = snapshot.upcomingEvents,
-                                enableSunnahFasting = settings.infoSettings.enableSunnahFasting,
-                                isRamadhanMode = settings.ramadhan.isRamadhan,
-                                modifier = Modifier.size(width = 480.dp, height = 225.dp)
-                            )
-                            NextPrayerCountdownCard(
-                                schedule = snapshot.schedule,
-                                modifier = Modifier.size(width = 480.dp, height = 225.dp)
-                            )
-                        }
+                        )
                     }
 
                     PrayerTimesCarousel(
@@ -147,36 +133,11 @@ fun StandbyScreen(
                     Row(
                         modifier = Modifier.size(width = 1920.dp, height = 900.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.size(width = 1440.dp, height = 900.dp)
-                        ) {
-                            MainSlideContainer(
-                                snapshot = snapshot,
-                                assetsRootDir = assetsRootDir,
-                                targetState = targetState,
-                                modifier = Modifier.size(width = 1440.dp, height = 675.dp)
-                            )
-
-                            Row(
-                                modifier = Modifier.size(width = 1440.dp, height = 225.dp)
-                            ) {
-                                MosqueInfoRotatorCard(
-                                    infoItems = settings.mosqueInfoList,
-                                    modifier = Modifier.size(width = 480.dp, height = 225.dp)
-                                )
-                                IslamicFastingAndPhbiRotatorCard(
-                                    fastingInfo = snapshot.fastingInfo,
-                                    upcomingEvents = snapshot.upcomingEvents,
-                                    enableSunnahFasting = settings.infoSettings.enableSunnahFasting,
-                                    isRamadhanMode = settings.ramadhan.isRamadhan,
-                                    modifier = Modifier.size(width = 480.dp, height = 225.dp)
-                                )
-                                NextPrayerCountdownCard(
-                                    schedule = snapshot.schedule,
-                                    modifier = Modifier.size(width = 480.dp, height = 225.dp)
-                                )
-                            }
-                        }
+                        StandbyVerticalMainColumn(
+                            snapshot = snapshot,
+                            assetsRootDir = assetsRootDir,
+                            targetState = targetState
+                        )
 
                         PrayerTimesCarousel(
                             schedule = snapshot.schedule,
@@ -198,39 +159,71 @@ fun StandbyScreen(
                             modifier = Modifier.size(width = 480.dp, height = 900.dp)
                         )
 
-                        Column(
-                            modifier = Modifier.size(width = 1440.dp, height = 900.dp)
-                        ) {
-                            MainSlideContainer(
-                                snapshot = snapshot,
-                                assetsRootDir = assetsRootDir,
-                                targetState = targetState,
-                                modifier = Modifier.size(width = 1440.dp, height = 675.dp)
-                            )
-
-                            Row(
-                                modifier = Modifier.size(width = 1440.dp, height = 225.dp)
-                            ) {
-                                MosqueInfoRotatorCard(
-                                    infoItems = settings.mosqueInfoList,
-                                    modifier = Modifier.size(width = 480.dp, height = 225.dp)
-                                )
-                                IslamicFastingAndPhbiRotatorCard(
-                                    fastingInfo = snapshot.fastingInfo,
-                                    upcomingEvents = snapshot.upcomingEvents,
-                                    enableSunnahFasting = settings.infoSettings.enableSunnahFasting,
-                                    isRamadhanMode = settings.ramadhan.isRamadhan,
-                                    modifier = Modifier.size(width = 480.dp, height = 225.dp)
-                                )
-                                NextPrayerCountdownCard(
-                                    schedule = snapshot.schedule,
-                                    modifier = Modifier.size(width = 480.dp, height = 225.dp)
-                                )
-                            }
-                        }
+                        StandbyVerticalMainColumn(
+                            snapshot = snapshot,
+                            assetsRootDir = assetsRootDir,
+                            targetState = targetState
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun StandbyVerticalMainColumn(
+    snapshot: JwsRuntimeSnapshot,
+    assetsRootDir: File?,
+    targetState: SlideshowTargetState,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.size(width = 1440.dp, height = 900.dp)
+    ) {
+        MainSlideContainer(
+            snapshot = snapshot,
+            assetsRootDir = assetsRootDir,
+            targetState = targetState,
+            modifier = Modifier.size(width = 1440.dp, height = 675.dp)
+        )
+
+        StandbyInfoAndNextPrayerGroup(
+            snapshot = snapshot,
+            isColumn = false,
+            modifier = Modifier.size(width = 1440.dp, height = 225.dp)
+        )
+    }
+}
+
+@Composable
+private fun StandbyInfoAndNextPrayerGroup(
+    snapshot: JwsRuntimeSnapshot,
+    isColumn: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val settings = snapshot.settings
+    val cards: @Composable () -> Unit = {
+        MosqueInfoRotatorCard(
+            infoItems = settings.mosqueInfoList,
+            modifier = Modifier.size(width = 480.dp, height = 225.dp)
+        )
+        IslamicFastingAndPhbiRotatorCard(
+            fastingInfo = snapshot.fastingInfo,
+            upcomingEvents = snapshot.upcomingEvents,
+            enableSunnahFasting = settings.infoSettings.enableSunnahFasting,
+            isRamadhanMode = settings.ramadhan.isRamadhan,
+            modifier = Modifier.size(width = 480.dp, height = 225.dp)
+        )
+        NextPrayerCountdownCard(
+            schedule = snapshot.schedule,
+            modifier = Modifier.size(width = 480.dp, height = 225.dp)
+        )
+    }
+
+    if (isColumn) {
+        Column(modifier = modifier) { cards() }
+    } else {
+        Row(modifier = modifier) { cards() }
     }
 }
