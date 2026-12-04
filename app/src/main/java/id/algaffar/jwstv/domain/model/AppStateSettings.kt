@@ -1789,6 +1789,68 @@ data class ScreenTextsSettings(
     val onlineFinanceFooterQuote: String = "Transparansi & akuntabilitas pengelolaan infaq jamaah {{Nama Masjid}}. Semoga Allah membalas kebaikan para muhsinin."
 )
 
+@Serializable
+data class IqomahHadithItem(
+    val id: String = "",
+    val translation: String = "",
+    val source: String = "",
+    val enabled: Boolean = true
+)
+
+val DEFAULT_ADZAN_HADITHS: List<IqomahHadithItem> = listOf(
+    IqomahHadithItem(
+        id = "1",
+        translation = "“Barangsiapa ketika mendengar adzan mengucapkan doa setelah adzan, maka ia berhak mendapatkan syafa'atku pada hari kiamat.”",
+        source = "HR. Bukhari",
+        enabled = true
+    ),
+    IqomahHadithItem(
+        id = "2",
+        translation = "“Apabila kalian mendengar muadzin, maka ucapkanlah seperti apa yang diucapkan muadzin, kemudian bershalawatlah kepadaku.”",
+        source = "HR. Muslim",
+        enabled = true
+    ),
+    IqomahHadithItem(
+        id = "3",
+        translation = "“Jika panggilan sholat (adzan) dikumandangkan, maka setan akan lari terbirit-birit hingga tidak mendengar adzan.”",
+        source = "HR. Bukhari & Muslim",
+        enabled = true
+    ),
+    IqomahHadithItem(
+        id = "4",
+        translation = "“Sesungguhnya para muadzin adalah orang-orang yang paling mulia dan paling panjang lehernya pada hari kiamat.”",
+        source = "HR. Muslim",
+        enabled = true
+    )
+)
+
+val DEFAULT_IQOMAH_HADITHS: List<IqomahHadithItem> = listOf(
+    IqomahHadithItem(
+        id = "1",
+        translation = "“Doa di antara adzan dan iqomah tidak akan ditolak.”",
+        source = "HR. Abu Dawud & Tirmidzi",
+        enabled = true
+    ),
+    IqomahHadithItem(
+        id = "2",
+        translation = "“Salah seorang di antara kalian senantiasa dianggap berada dalam sholat selama ia menunggu sholat.”",
+        source = "HR. Bukhari & Muslim",
+        enabled = true
+    ),
+    IqomahHadithItem(
+        id = "3",
+        translation = "“Luruskanlah shaf-shaf kalian, karena sesungguhnya meluruskan shaf termasuk kesempurnaan shalat.”",
+        source = "HR. Bukhari & Muslim",
+        enabled = true
+    ),
+    IqomahHadithItem(
+        id = "4",
+        translation = "“Luruskanlah shaf, sejajarkanlah bahu-bahu kalian, dan tutuplah celah-celah yang kosong.”",
+        source = "HR. Abu Dawud",
+        enabled = true
+    )
+)
+
 // ==================== ROOT SETTINGS OBJECT ====================
 
 @Serializable
@@ -1819,6 +1881,8 @@ data class AppStateSettings(
     val infoSettings: InfoDisplaySettings = InfoDisplaySettings(),
     val media: MediaDisplaySettings = MediaDisplaySettings(),
     val screenTexts: ScreenTextsSettings = ScreenTextsSettings(),
+    val adzanHadiths: List<IqomahHadithItem> = DEFAULT_ADZAN_HADITHS,
+    val iqomahHadiths: List<IqomahHadithItem> = DEFAULT_IQOMAH_HADITHS,
     val kioskMaintenance: KioskMaintenanceSettings = KioskMaintenanceSettings(),
     val globalVolume: Float = 1.0f,
     val performanceMode: Boolean = true,

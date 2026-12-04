@@ -1,6 +1,12 @@
 package id.algaffar.jwstv.ui.screens.fullscreen
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -826,68 +832,128 @@ fun AdzanFullscreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Editable Hadith / Adzan Quote Card (hidden cleanly if admin leaves it blank)
-            val adzanHadithText = snapshot.settings.screenTexts.adzanHadith.trim()
-            if (adzanHadithText.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .widthIn(max = 1480.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(Color.Black.copy(alpha = 0.48f))
-                        .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(24.dp))
-                        .padding(horizontal = 44.dp, vertical = 24.dp)
-                ) {
-                    Text(
-                        text = adzanHadithText,
-                        color = Color.White.copy(alpha = 0.88f),
-                        fontSize = 38.sp,
-                        fontStyle = FontStyle.Italic,
-                        textAlign = TextAlign.Center,
-                        lineHeight = 54.sp
+            // Rotating Hadith Slide (every 15s, matching MenungguIqomahScreen)
+            val customSingleAdzanHadith = snapshot.settings.screenTexts.adzanHadith.trim()
+            val activeAdzanHadiths = remember(snapshot.settings.adzanHadiths, customSingleAdzanHadith) {
+                val configured = snapshot.settings.adzanHadiths
+                    .filter { it.enabled && it.translation.isNotBlank() }
+                when {
+                    configured.isNotEmpty() -> configured
+                    customSingleAdzanHadith.isNotEmpty() -> listOf(
+                        id.algaffar.jwstv.domain.model.IqomahHadithItem(
+                            id = "custom",
+                            translation = customSingleAdzanHadith,
+                            source = "",
+                            enabled = true
+                        )
                     )
+                    else -> emptyList()
+                }
+            }
+            var initialAdzanRemSec by remember(activePrayer) { androidx.compose.runtime.mutableLongStateOf(remainingSec) }
+            if (remainingSec > initialAdzanRemSec) {
+                initialAdzanRemSec = remainingSec
+            }
+            val totalAdzanDurationSec = (stageCfg.adzanDuration.coerceAtLeast(1) * 60L).coerceAtLeast(initialAdzanRemSec)
+            val elapsedAdzanSec = (totalAdzanDurationSec - remainingSec).coerceAtLeast(0L)
+            val adzanHadithIndex = if (activeAdzanHadiths.isEmpty()) 0 else ((elapsedAdzanSec / 15L) % activeAdzanHadiths.size).toInt()
+            val currentAdzanHadith = activeAdzanHadiths.getOrNull(adzanHadithIndex)
+
+            if (currentAdzanHadith != null) {
+                AnimatedContent(
+                    targetState = adzanHadithIndex,
+                    transitionSpec = {
+                        if (isPerformanceMode) {
+                            fadeIn(tween(220)) togetherWith fadeOut(tween(180))
+                        } else {
+                            (fadeIn(tween(420)) + slideInVertically(tween(420)) { 20 })
+                                .togetherWith(fadeOut(tween(320)) + slideOutVertically(tween(320)) { -20 })
+                        }
+                    },
+                    label = "AdzanHadithSlide"
+                ) { idx ->
+                    val item = activeAdzanHadiths.getOrNull(idx) ?: currentAdzanHadith
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 1480.dp)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(30.dp))
+                            .background(Color.Black.copy(alpha = 0.48f))
+                            .border(1.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(30.dp))
+                            .padding(horizontal = 48.dp, vertical = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = item.translation,
+                            color = Color.White.copy(alpha = 0.92f),
+                            fontSize = 38.sp,
+                            lineHeight = 50.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (item.source.isNotBlank()) {
+                            Text(
+                                text = "— ${item.source.uppercase(Locale.getDefault())}",
+                                style = TextStyle(
+                                    brush = Brush.horizontalGradient(listOf(theme.accentStart, theme.accentEnd)),
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 3.sp
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        // Bottom-Left Muadzin Card (hidden if name is blank OR adzan audio is enabled)
+        // Bottom-Left Muadzin Card (2x enlarged area & content; hidden if name is blank OR adzan audio is enabled)
         val muadzinName = stageCfg.muadzin.trim()
         if (muadzinName.isNotEmpty() && !stageCfg.isAdzan) {
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(32.dp)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(Color(0xFF0F172A).copy(alpha = 0.78f))
-                    .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(28.dp))
-                    .padding(horizontal = 28.dp, vertical = 18.dp),
+                    .padding(40.dp)
+                    .widthIn(max = 1320.dp)
+                    .clip(RoundedCornerShape(40.dp))
+                    .background(Color(0xFF0F172A).copy(alpha = 0.85f))
+                    .border(2.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(40.dp))
+                    .padding(horizontal = 56.dp, vertical = 32.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(18.dp)
+                horizontalArrangement = Arrangement.spacedBy(32.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(24.dp))
                         .background(theme.accentEnd.copy(alpha = 0.20f))
-                        .padding(12.dp)
+                        .border(2.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(24.dp))
+                        .padding(24.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Person,
                         contentDescription = null,
                         tint = theme.accentStart,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(64.dp)
                     )
                 }
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = "MUADZIN",
-                        color = Color.White.copy(alpha = 0.55f),
-                        fontSize = 12.sp,
+                        color = Color.White.copy(alpha = 0.65f),
+                        fontSize = 24.sp,
                         fontWeight = FontWeight.Black,
-                        letterSpacing = 3.sp
+                        letterSpacing = 6.sp
                     )
                     Text(
                         text = muadzinName,
                         color = Color.White,
-                        fontSize = 30.sp,
+                        fontSize = 60.sp,
+                        lineHeight = 68.sp,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1596,10 +1662,31 @@ fun IqomahFullscreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Editable Iqomah Hadith replaced by Editable Sunnah Warning when countdown <= 2 minutes
+            // Rotating Hadith Slide (every 15s) replaced by Editable Sunnah Warning when countdown <= 2 minutes
             val screenTexts = snapshot.settings.screenTexts
             val iqomahWarningText = screenTexts.iqomahWarning.trim()
-            val iqomahHadithText = screenTexts.iqomahHadith.trim()
+            val customSingleHadith = screenTexts.iqomahHadith.trim()
+            val activeHadiths = remember(snapshot.settings.iqomahHadiths, customSingleHadith) {
+                val configured = snapshot.settings.iqomahHadiths
+                    .filter { it.enabled && it.translation.isNotBlank() }
+                when {
+                    configured.isNotEmpty() -> configured
+                    customSingleHadith.isNotEmpty() -> listOf(
+                        id.algaffar.jwstv.domain.model.IqomahHadithItem(
+                            id = "custom",
+                            translation = customSingleHadith,
+                            source = "",
+                            enabled = true
+                        )
+                    )
+                    else -> emptyList()
+                }
+            }
+            val totalDurationSec = (snapshot.settings.prayers.forPrayer(activePrayer).iqomahDuration.coerceAtLeast(1) * 60L)
+            val elapsedSec = (totalDurationSec - remSec).coerceAtLeast(0L)
+            val hadithIndex = if (activeHadiths.isEmpty()) 0 else ((elapsedSec / 15L) % activeHadiths.size).toInt()
+            val currentHadith = activeHadiths.getOrNull(hadithIndex)
+
             if (isWarning) {
                 if (iqomahWarningText.isNotEmpty()) {
                     Row(
@@ -1631,26 +1718,54 @@ fun IqomahFullscreen(
                         )
                     }
                 }
-            } else if (iqomahHadithText.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(30.dp))
-                        .background(Color.Black.copy(alpha = 0.40f))
-                        .border(1.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(30.dp))
-                        .padding(horizontal = 48.dp, vertical = 22.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = iqomahHadithText,
-                        color = Color.White.copy(alpha = 0.92f),
-                        fontSize = 42.sp,
-                        lineHeight = 56.sp,
-                        fontStyle = FontStyle.Italic,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+            } else if (currentHadith != null) {
+                AnimatedContent(
+                    targetState = hadithIndex,
+                    transitionSpec = {
+                        if (isPerformanceMode) {
+                            fadeIn(tween(220)) togetherWith fadeOut(tween(180))
+                        } else {
+                            (fadeIn(tween(420)) + slideInVertically(tween(420)) { 20 })
+                                .togetherWith(fadeOut(tween(320)) + slideOutVertically(tween(320)) { -20 })
+                        }
+                    },
+                    label = "IqomahHadithSlide"
+                ) { idx ->
+                    val item = activeHadiths.getOrNull(idx) ?: currentHadith
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(30.dp))
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .border(1.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(30.dp))
+                            .padding(horizontal = 48.dp, vertical = 22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = item.translation,
+                            color = Color.White.copy(alpha = 0.92f),
+                            fontSize = 38.sp,
+                            lineHeight = 50.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (item.source.isNotBlank()) {
+                            Text(
+                                text = "— ${item.source.uppercase(Locale.getDefault())}",
+                                style = TextStyle(
+                                    brush = Brush.horizontalGradient(listOf(theme.accentStart, theme.accentEnd)),
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 3.sp
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }
