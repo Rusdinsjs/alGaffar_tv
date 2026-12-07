@@ -214,6 +214,7 @@ fun StateSlideshowPlayer(
     isTarhim: Boolean = false,
     isLogoMenuOpen: Boolean = false,
     onLogoClick: (() -> Unit)? = null,
+    onActiveSlideTypeChanged: ((String?) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val activeSlides = remember(slides) {
@@ -228,6 +229,13 @@ fun StateSlideshowPlayer(
 
     val safeSlideIdx = slideIdx.mod(activeSlides.size)
     val activeSlide = activeSlides[safeSlideIdx]
+
+    LaunchedEffect(activeSlide.type) {
+        onActiveSlideTypeChanged?.invoke(activeSlide.type)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onActiveSlideTypeChanged?.invoke(null) }
+    }
 
     val activeOverlays = remember(stateConfig.overlayIds, settings.floatingOverlays) {
         stateConfig.resolveActiveOverlays(settings.floatingOverlays)
@@ -288,6 +296,7 @@ fun StateSlideshowPlayer(
                 snapshot = snapshot,
                 assetsRootDir = assetsRootDir,
                 currentOverlay = currentOverlay,
+                activeSlideType = activeSlide.type,
                 forceShowNextPrayer = forceShowNextPrayer,
                 isTartilOrTarhim = isTartilOrTarhim,
                 isTarhim = isTarhim,
@@ -309,6 +318,7 @@ fun MainSlideContainer(
     assetsRootDir: File?,
     targetState: SlideshowTargetState = SlideshowTargetState.STANDBY,
     onActiveStateChanged: ((ActiveSlideshowState) -> Unit)? = null,
+    onActiveSlideTypeChanged: ((String?) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalJwsTheme.current
@@ -337,6 +347,7 @@ fun MainSlideContainer(
             isExpanded = false,
             wrapSystemSlideWithHeader = false,
             renderHudOverlay = true,
+            onActiveSlideTypeChanged = onActiveSlideTypeChanged,
             modifier = Modifier.fillMaxSize()
         )
     }

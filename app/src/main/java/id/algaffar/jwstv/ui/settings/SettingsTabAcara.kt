@@ -2245,9 +2245,9 @@ fun SwitchHardwareSettingsTab(
             if (sw.enabled) {
                 HybridSegmentedRow(
                     options = listOf(
-                        id.algaffar.jwstv.domain.model.SwitchSettings.BOARD_USB_RELAY to "USB Relay (HID Plug & Play)",
-                        id.algaffar.jwstv.domain.model.SwitchSettings.BOARD_ESP32 to "ESP32",
-                        id.algaffar.jwstv.domain.model.SwitchSettings.BOARD_WEMOS_D1 to "Wemos D1"
+                        id.algaffar.jwstv.domain.model.SwitchSettings.BOARD_USB_RELAY to "USB HID (2 Channel)",
+                        id.algaffar.jwstv.domain.model.SwitchSettings.BOARD_ESP32 to "ESP32 (8 Channel)",
+                        id.algaffar.jwstv.domain.model.SwitchSettings.BOARD_WEMOS_D1 to "Wemos (4 Channel)"
                     ),
                     selectedId = normalizedProfile,
                     onSelect = { profile ->

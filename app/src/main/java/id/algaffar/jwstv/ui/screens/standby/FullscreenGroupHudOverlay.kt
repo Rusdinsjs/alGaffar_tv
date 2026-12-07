@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -638,6 +639,15 @@ fun SingleQrHudCard(
     )
 }
 
+private val CLOCK_SUPPRESSED_SLIDE_TYPES = setOf("analog_clock")
+private val QR_SUPPRESSED_SLIDE_TYPES = setOf("qr_infaq", "qr_finance", "qr_jumat", "online_finance", "live")
+
+fun isClockSuppressedBySlide(activeSlideType: String?): Boolean =
+    activeSlideType != null && activeSlideType.lowercase().trim() in CLOCK_SUPPRESSED_SLIDE_TYPES
+
+fun isQrSuppressedBySlide(activeSlideType: String?): Boolean =
+    activeSlideType != null && activeSlideType.lowercase().trim() in QR_SUPPRESSED_SLIDE_TYPES
+
 /**
  * Renders all enabled HUD widgets for a [StateSlideshowConfig] across the 4 corners,
  * automatically resolving collisions by shifting lower-priority HUDs horizontally or vertically.
@@ -649,6 +659,7 @@ fun BoxScope.StateHudOverlay(
     snapshot: JwsRuntimeSnapshot,
     assetsRootDir: File?,
     currentOverlay: FloatingOverlayItem?,
+    activeSlideType: String? = null,
     forceShowNextPrayer: Boolean = false,
     isTartilOrTarhim: Boolean = false,
     isTarhim: Boolean = false,
@@ -659,24 +670,31 @@ fun BoxScope.StateHudOverlay(
     val settings = snapshot.settings
     val isPerformanceMode = LocalPerformanceMode.current
     val normalizedHuds = remember(stateConfig) { stateConfig.normalizedHudItems() }
+    val hideClockDueToSlide = isClockSuppressedBySlide(activeSlideType)
+    val hideQrDueToSlide = isQrSuppressedBySlide(activeSlideType)
     val visibleQrWidgets = remember(
         normalizedHuds,
         settings.masjidQr.enabled,
-        settings.onlineFinance.enabled
+        settings.onlineFinance.enabled,
+        hideQrDueToSlide
     ) {
-        normalizedHuds
-            .filter { item ->
-                item.visible && (
-                    (item.widgetType == HudWidgetType.QR_INFAQ && settings.masjidQr.enabled) ||
-                        (item.widgetType == HudWidgetType.QR_FINANCE && settings.onlineFinance.enabled)
-                    )
-            }
-            .sortedWith(
-                compareBy<HudItemConfig> { it.normalizedPriority }
-                    .thenBy { it.widgetType?.ordinal ?: Int.MAX_VALUE }
-            )
-            .mapNotNull { it.widgetType }
-            .distinct()
+        if (hideQrDueToSlide) {
+            emptyList()
+        } else {
+            normalizedHuds
+                .filter { item ->
+                    item.visible && (
+                        (item.widgetType == HudWidgetType.QR_INFAQ && settings.masjidQr.enabled) ||
+                            (item.widgetType == HudWidgetType.QR_FINANCE && settings.onlineFinance.enabled)
+                        )
+                }
+                .sortedWith(
+                    compareBy<HudItemConfig> { it.normalizedPriority }
+                        .thenBy { it.widgetType?.ordinal ?: Int.MAX_VALUE }
+                )
+                .mapNotNull { it.widgetType }
+                .distinct()
+        }
     }
     val primaryQrSlot = visibleQrWidgets.firstOrNull()
 
@@ -694,13 +712,16 @@ fun BoxScope.StateHudOverlay(
     val availableWidgets = remember(
         primaryQrSlot,
         currentOverlay,
-        isCompactContainer
+        isCompactContainer,
+        hideClockDueToSlide
     ) {
         buildSet {
             if (!isCompactContainer) {
                 add(HudWidgetType.BRAND)
                 add(HudWidgetType.CARD_TANGGAL)
-                add(HudWidgetType.CARD_JAM)
+                if (!hideClockDueToSlide) {
+                    add(HudWidgetType.CARD_JAM)
+                }
                 add(HudWidgetType.CARD_NEXT_PRAYER)
                 add(HudWidgetType.CAROUSEL_PRAYER_HORIZONTAL)
                 add(HudWidgetType.ONE_SLIDE_PRAYER_TIME)
@@ -818,25 +839,11 @@ fun BoxScope.StateHudOverlay(
         }
     }
 
-    // 2. Render each of the 6 slots with FlowRow collision-avoidance
-    if (plan.topLeft.isNotEmpty()) {
-        FlowRow(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(
-                    top = plan.topEdgeInsetDp.dp + vPad,
-                    start = hPad,
-                    end = hPad
-                ),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            plan.topLeft.forEach { entry -> RenderWidget(entry) }
-        }
-    }
-
-    if (plan.topCenter.isNotEmpty()) {
-        FlowRow(
+    // 2. Render Top & Bottom bands with adaptive center shifting so Brand and Card Jam never overlap
+    if (plan.topLeft.isNotEmpty() || plan.topCenter.isNotEmpty() || plan.topRight.isNotEmpty()) {
+        HudHorizontalBandRow(
+            alignBottom = false,
+            minGap = 20.dp,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(
@@ -844,80 +851,203 @@ fun BoxScope.StateHudOverlay(
                     start = hPad,
                     end = hPad
                 ),
-            horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            plan.topCenter.forEach { entry -> RenderWidget(entry) }
-        }
+            leftContent = {
+                if (plan.topLeft.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        plan.topLeft.forEach { entry -> RenderWidget(entry) }
+                    }
+                }
+            },
+            centerContent = {
+                if (plan.topCenter.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        plan.topCenter.forEach { entry -> RenderWidget(entry) }
+                    }
+                }
+            },
+            rightContent = {
+                if (plan.topRight.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.End),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        plan.topRight.asReversed().forEach { entry -> RenderWidget(entry) }
+                    }
+                }
+            }
+        )
     }
 
-    if (plan.topRight.isNotEmpty()) {
-        FlowRow(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(
-                    top = plan.topEdgeInsetDp.dp + vPad,
-                    start = hPad,
-                    end = hPad
-                ),
-            horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.End),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            plan.topRight.asReversed().forEach { entry -> RenderWidget(entry) }
-        }
-    }
-
-    if (plan.bottomLeft.isNotEmpty()) {
-        val isOnlyOverlay = plan.bottomLeft.size == 1 && plan.bottomLeft[0].widget == HudWidgetType.LIST_OVERLAY
-        val bottomPad = plan.bottomEdgeInsetDp.dp + plan.tartilBottomLeftInsetDp.dp + if (isOnlyOverlay) 0.dp else vPad
-        FlowRow(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(
-                    bottom = bottomPad,
-                    start = hPad,
-                    end = hPad
-                ),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            plan.bottomLeft.forEach { entry -> RenderWidget(entry) }
-        }
-    }
-
-    if (plan.bottomCenter.isNotEmpty()) {
-        val isOnlyOverlay = plan.bottomCenter.size == 1 && plan.bottomCenter[0].widget == HudWidgetType.LIST_OVERLAY
-        val bottomPad = plan.bottomEdgeInsetDp.dp + if (isOnlyOverlay) 0.dp else vPad
-        FlowRow(
+    if (plan.bottomLeft.isNotEmpty() || plan.bottomCenter.isNotEmpty() || plan.bottomRight.isNotEmpty()) {
+        HudHorizontalBandRow(
+            alignBottom = true,
+            minGap = 20.dp,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(
-                    bottom = bottomPad,
+                    bottom = plan.bottomEdgeInsetDp.dp,
                     start = hPad,
                     end = hPad
                 ),
-            horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            plan.bottomCenter.forEach { entry -> RenderWidget(entry) }
-        }
+            leftContent = {
+                if (plan.bottomLeft.isNotEmpty()) {
+                    val isOnlyOverlay = plan.bottomLeft.size == 1 && plan.bottomLeft[0].widget == HudWidgetType.LIST_OVERLAY
+                    val bottomPad = plan.tartilBottomLeftInsetDp.dp + if (isOnlyOverlay) 0.dp else vPad
+                    FlowRow(
+                        modifier = Modifier.padding(bottom = bottomPad),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        plan.bottomLeft.forEach { entry -> RenderWidget(entry) }
+                    }
+                }
+            },
+            centerContent = {
+                if (plan.bottomCenter.isNotEmpty()) {
+                    val isOnlyOverlay = plan.bottomCenter.size == 1 && plan.bottomCenter[0].widget == HudWidgetType.LIST_OVERLAY
+                    val bottomPad = if (isOnlyOverlay) 0.dp else vPad
+                    FlowRow(
+                        modifier = Modifier.padding(bottom = bottomPad),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        plan.bottomCenter.forEach { entry -> RenderWidget(entry) }
+                    }
+                }
+            },
+            rightContent = {
+                if (plan.bottomRight.isNotEmpty()) {
+                    val isOnlyOverlay = plan.bottomRight.size == 1 && plan.bottomRight[0].widget == HudWidgetType.LIST_OVERLAY
+                    val bottomPad = plan.tarhimBottomRightInsetDp.dp + if (isOnlyOverlay) 0.dp else vPad
+                    FlowRow(
+                        modifier = Modifier.padding(bottom = bottomPad),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.End),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        plan.bottomRight.asReversed().forEach { entry -> RenderWidget(entry) }
+                    }
+                }
+            }
+        )
     }
+}
 
-    if (plan.bottomRight.isNotEmpty()) {
-        val isOnlyOverlay = plan.bottomRight.size == 1 && plan.bottomRight[0].widget == HudWidgetType.LIST_OVERLAY
-        val bottomPad = plan.bottomEdgeInsetDp.dp + plan.tarhimBottomRightInsetDp.dp + if (isOnlyOverlay) 0.dp else vPad
-        FlowRow(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(
-                    bottom = bottomPad,
-                    start = hPad,
-                    end = hPad
-                ),
-            horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.End),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            plan.bottomRight.asReversed().forEach { entry -> RenderWidget(entry) }
+/**
+ * Synchronous 3-slot horizontal HUD band (`left`, `center`, `right`) that keeps `center`
+ * centered by default, shifts `center` away from `left`/`right` when one side widens
+ * (preventing Card Jam from overlapping Brand), and clamps overflowing side slots if needed.
+ */
+@Composable
+private fun HudHorizontalBandRow(
+    alignBottom: Boolean,
+    minGap: Dp = 20.dp,
+    modifier: Modifier = Modifier,
+    leftContent: @Composable () -> Unit,
+    centerContent: @Composable () -> Unit,
+    rightContent: @Composable () -> Unit
+) {
+    SubcomposeLayout(modifier = modifier.fillMaxWidth()) { constraints ->
+        val totalWidth = constraints.maxWidth
+        val gapPx = minGap.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+
+        val centerPlaceables = subcompose("center", centerContent).map { it.measure(loose) }
+        var leftPlaceables = subcompose("left", leftContent).map { it.measure(loose) }
+        var rightPlaceables = subcompose("right", rightContent).map { it.measure(loose) }
+
+        val centerW = centerPlaceables.maxOfOrNull { it.width } ?: 0
+        var leftW = leftPlaceables.maxOfOrNull { it.width } ?: 0
+        var rightW = rightPlaceables.maxOfOrNull { it.width } ?: 0
+
+        val centerX: Int
+        if (centerW <= 0) {
+            if (leftW > 0 && rightW > 0 && leftW + rightW + gapPx > totalWidth) {
+                val avail = (totalWidth - gapPx).coerceAtLeast(0)
+                val half = avail / 2
+                val newLeftMax = if (leftW <= half) leftW else maxOf(half, avail - rightW)
+                val newRightMax = if (rightW <= half) rightW else maxOf(half, avail - newLeftMax)
+                if (leftW > newLeftMax) {
+                    leftPlaceables = subcompose("left_clamped", leftContent)
+                        .map { it.measure(loose.copy(maxWidth = newLeftMax)) }
+                    leftW = leftPlaceables.maxOfOrNull { it.width } ?: 0
+                }
+                if (rightW > newRightMax) {
+                    rightPlaceables = subcompose("right_clamped", rightContent)
+                        .map { it.measure(loose.copy(maxWidth = newRightMax)) }
+                    rightW = rightPlaceables.maxOfOrNull { it.width } ?: 0
+                }
+            }
+            centerX = totalWidth / 2
+        } else {
+            val idealCenterX = (totalWidth - centerW) / 2
+            val minCenterX = if (leftW > 0) leftW + gapPx else 0
+            val maxCenterX = if (rightW > 0) totalWidth - rightW - gapPx - centerW else totalWidth - centerW
+
+            if (minCenterX <= maxCenterX) {
+                centerX = idealCenterX.coerceIn(minCenterX, maxCenterX)
+            } else {
+                val remaining = (totalWidth - centerW - (if (leftW > 0) gapPx else 0) - (if (rightW > 0) gapPx else 0))
+                    .coerceAtLeast(0)
+                if (leftW > 0 && rightW > 0) {
+                    val half = remaining / 2
+                    val targetLeft = if (leftW <= half) leftW else maxOf(half, remaining - rightW)
+                    val targetRight = if (rightW <= half) rightW else maxOf(half, remaining - targetLeft)
+                    if (leftW > targetLeft) {
+                        leftPlaceables = subcompose("left_clamped", leftContent)
+                            .map { it.measure(loose.copy(maxWidth = targetLeft)) }
+                        leftW = leftPlaceables.maxOfOrNull { it.width } ?: 0
+                    }
+                    if (rightW > targetRight) {
+                        rightPlaceables = subcompose("right_clamped", rightContent)
+                            .map { it.measure(loose.copy(maxWidth = targetRight)) }
+                        rightW = rightPlaceables.maxOfOrNull { it.width } ?: 0
+                    }
+                    centerX = leftW + gapPx
+                } else if (leftW > 0) {
+                    if (leftW > remaining) {
+                        leftPlaceables = subcompose("left_clamped", leftContent)
+                            .map { it.measure(loose.copy(maxWidth = remaining)) }
+                        leftW = leftPlaceables.maxOfOrNull { it.width } ?: 0
+                    }
+                    centerX = leftW + gapPx
+                } else if (rightW > 0) {
+                    if (rightW > remaining) {
+                        rightPlaceables = subcompose("right_clamped", rightContent)
+                            .map { it.measure(loose.copy(maxWidth = remaining)) }
+                        rightW = rightPlaceables.maxOfOrNull { it.width } ?: 0
+                    }
+                    centerX = 0
+                } else {
+                    centerX = idealCenterX.coerceAtLeast(0)
+                }
+            }
+        }
+
+        val maxH = maxOf(
+            leftPlaceables.maxOfOrNull { it.height } ?: 0,
+            centerPlaceables.maxOfOrNull { it.height } ?: 0,
+            rightPlaceables.maxOfOrNull { it.height } ?: 0
+        )
+
+        layout(totalWidth, maxH) {
+            leftPlaceables.forEach { p ->
+                val y = if (alignBottom) maxH - p.height else 0
+                p.placeRelative(x = 0, y = y)
+            }
+            centerPlaceables.forEach { p ->
+                val y = if (alignBottom) maxH - p.height else 0
+                p.placeRelative(x = centerX, y = y)
+            }
+            rightPlaceables.forEach { p ->
+                val y = if (alignBottom) maxH - p.height else 0
+                p.placeRelative(x = totalWidth - p.width, y = y)
+            }
         }
     }
 }

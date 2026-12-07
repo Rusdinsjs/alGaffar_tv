@@ -1244,7 +1244,7 @@ fun SimpleStateOverlayFullscreen(
             verticalArrangement = Arrangement.SpaceBetween,
             horizontalAlignment = Alignment.Start
         ) {
-            // Top: Mosque Brand + State Context Badge
+            // Top: Mosque Brand
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 FullscreenBrandHeader(
                     brand = snapshot.settings.brand,
@@ -1252,34 +1252,6 @@ fun SimpleStateOverlayFullscreen(
                     isLogoMenuOpen = isLogoMenuOpen,
                     onLogoClick = onLogoClick
                 )
-
-                val badgeText = stageContextBadge?.takeIf { it.isNotBlank() }
-                    ?: countdownLabel
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(effectiveAccent.copy(alpha = 0.18f))
-                        .border(1.dp, effectiveAccent.copy(alpha = 0.55f), RoundedCornerShape(50))
-                        .padding(horizontal = 18.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = stageIcon,
-                        contentDescription = null,
-                        tint = effectiveAccent,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = badgeText.uppercase(),
-                        color = effectiveAccent,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 2.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             }
 
             // Middle: 1.5x Prefix + 2x Prayer/Khutbah Name (Distinct Font & Theme Color) + Proportional Adab Message

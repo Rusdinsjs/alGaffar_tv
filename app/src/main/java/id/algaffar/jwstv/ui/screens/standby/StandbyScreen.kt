@@ -5,7 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import id.algaffar.jwstv.domain.model.AppState
@@ -53,6 +56,8 @@ fun StandbyScreen(
     }
 
     val isVerticalLeft = (effectiveLayout == LayoutPosition.VERTICAL_LEFT)
+    var activeMainSlideType by remember { mutableStateOf<String?>(null) }
+    val hideHeaderClock = isClockSuppressedBySlide(activeMainSlideType)
 
     Box(
         modifier = modifier.size(width = 1920.dp, height = 1080.dp)
@@ -66,11 +71,15 @@ fun StandbyScreen(
             ) {
                 if (isVerticalLeft) {
                     // Vertical Left: 1. Jam/Clock (480dp) -> 2. Header (Tanggal, Identitas {Nama/Alamat, Logo}) (1440dp)
-                    HeaderClockCard(
-                        now = snapshot.now,
-                        clockStyle = settings.brand.clockStyle,
-                        modifier = Modifier.size(width = 480.dp, height = 180.dp)
-                    )
+                    if (!hideHeaderClock) {
+                        HeaderClockCard(
+                            now = snapshot.now,
+                            clockStyle = settings.brand.clockStyle,
+                            modifier = Modifier.size(width = 480.dp, height = 180.dp)
+                        )
+                    } else {
+                        Box(modifier = Modifier.size(width = 480.dp, height = 180.dp))
+                    }
                     HeaderBar(
                         now = snapshot.now,
                         brand = settings.brand,
@@ -93,11 +102,15 @@ fun StandbyScreen(
                         onLogoClick = onToggleLogoMenu,
                         modifier = Modifier.size(width = 1440.dp, height = 180.dp)
                     )
-                    HeaderClockCard(
-                        now = snapshot.now,
-                        clockStyle = settings.brand.clockStyle,
-                        modifier = Modifier.size(width = 480.dp, height = 180.dp)
-                    )
+                    if (!hideHeaderClock) {
+                        HeaderClockCard(
+                            now = snapshot.now,
+                            clockStyle = settings.brand.clockStyle,
+                            modifier = Modifier.size(width = 480.dp, height = 180.dp)
+                        )
+                    } else {
+                        Box(modifier = Modifier.size(width = 480.dp, height = 180.dp))
+                    }
                 }
             }
 
@@ -111,6 +124,7 @@ fun StandbyScreen(
                             snapshot = snapshot,
                             assetsRootDir = assetsRootDir,
                             targetState = targetState,
+                            onActiveSlideTypeChanged = { activeMainSlideType = it },
                             modifier = Modifier.size(width = 1440.dp, height = 675.dp)
                         )
 
@@ -136,7 +150,8 @@ fun StandbyScreen(
                         StandbyVerticalMainColumn(
                             snapshot = snapshot,
                             assetsRootDir = assetsRootDir,
-                            targetState = targetState
+                            targetState = targetState,
+                            onActiveSlideTypeChanged = { activeMainSlideType = it }
                         )
 
                         PrayerTimesCarousel(
@@ -162,7 +177,8 @@ fun StandbyScreen(
                         StandbyVerticalMainColumn(
                             snapshot = snapshot,
                             assetsRootDir = assetsRootDir,
-                            targetState = targetState
+                            targetState = targetState,
+                            onActiveSlideTypeChanged = { activeMainSlideType = it }
                         )
                     }
                 }
@@ -176,6 +192,7 @@ private fun StandbyVerticalMainColumn(
     snapshot: JwsRuntimeSnapshot,
     assetsRootDir: File?,
     targetState: SlideshowTargetState,
+    onActiveSlideTypeChanged: ((String?) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -185,6 +202,7 @@ private fun StandbyVerticalMainColumn(
             snapshot = snapshot,
             assetsRootDir = assetsRootDir,
             targetState = targetState,
+            onActiveSlideTypeChanged = onActiveSlideTypeChanged,
             modifier = Modifier.size(width = 1440.dp, height = 675.dp)
         )
 

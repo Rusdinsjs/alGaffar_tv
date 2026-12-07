@@ -431,7 +431,7 @@ fun QrSplitOverlayFullscreen(
             verticalArrangement = Arrangement.SpaceBetween,
             horizontalAlignment = Alignment.Start
         ) {
-            // Top: Mosque Brand (Logo + Nama + Alamat, fullscreen only) & State Context Badge
+            // Top: Mosque Brand (Logo + Nama + Alamat, fullscreen only)
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (!isCompactSlide) {
                     FullscreenBrandHeader(
@@ -439,35 +439,6 @@ fun QrSplitOverlayFullscreen(
                         assetsRootDir = assetsRootDir,
                         isLogoMenuOpen = isLogoMenuOpen,
                         onLogoClick = onLogoClick
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(effectiveAccent.copy(alpha = 0.18f))
-                        .border(1.dp, effectiveAccent.copy(alpha = 0.55f), RoundedCornerShape(50))
-                        .padding(
-                            horizontal = if (isCompactSlide) 14.dp else 18.dp,
-                            vertical = if (isCompactSlide) 6.dp else 7.dp
-                        ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = badgeIcon,
-                        contentDescription = null,
-                        tint = effectiveAccent,
-                        modifier = Modifier.size(if (isCompactSlide) 16.dp else 18.dp)
-                    )
-                    Text(
-                        text = badgeLabel.uppercase(),
-                        color = effectiveAccent,
-                        fontSize = if (isCompactSlide) 13.sp else 14.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 2.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -482,9 +453,9 @@ fun QrSplitOverlayFullscreen(
                     color = secondaryRibbonColor,
                     fontSize = if (isCompactSlide) 40.sp else 60.sp,
                     lineHeight = if (isCompactSlide) 46.sp else 68.sp,
-                    fontFamily = FontFamily.Serif,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 0.5.sp,
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.5.sp,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
@@ -602,25 +573,14 @@ fun QrSplitOverlayFullscreen(
             }
         }
 
-        // 4. Top-Right Clock Card matching Standby & Pelaksanaan Sholat (480x180dp, fullscreen only)
-        if (!isCompactSlide) {
-            HeaderClockCard(
-                now = snapshot.now,
-                clockStyle = snapshot.settings.brand.clockStyle,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 24.dp, end = 32.dp)
-            )
-        }
-
-        // 5. Right-Side Full QR Card (~80% of available right-side area below clock)
+        // 4. Right-Side Full QR Card (centered vertically; HUD Clock is managed externally via StateHudOverlay)
         Box(
             modifier = Modifier
-                .align(if (isCompactSlide) Alignment.CenterEnd else Alignment.BottomEnd)
+                .align(Alignment.CenterEnd)
                 .fillMaxWidth(0.51f)
                 .fillMaxHeight()
                 .padding(
-                    top = if (isCompactSlide) 24.dp else 216.dp,
+                    top = if (isCompactSlide) 24.dp else 36.dp,
                     bottom = if (isCompactSlide) 24.dp else 36.dp,
                     start = if (isCompactSlide) 20.dp else 24.dp,
                     end = if (isCompactSlide) 36.dp else 48.dp
@@ -698,7 +658,7 @@ fun FinanceQrFullscreen(
         snapshot = snapshot,
         badgeLabel = "TRANSPARANSI KAS ONLINE",
         badgeIcon = Icons.Default.AccountBalanceWallet,
-        title = "Laporan Keuangan Detail\n${snapshot.settings.brand.name}",
+        title = "LAPORAN KEUANGAN DETAIL",
         guidance = snapshot.settings.screenTexts.financeQrGuidance.trim(),
         qrPayload = qrPayload,
         bankName = finance.bankName.ifBlank { qrCfg.bankName },
