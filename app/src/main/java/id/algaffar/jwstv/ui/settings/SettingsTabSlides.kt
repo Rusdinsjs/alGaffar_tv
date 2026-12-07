@@ -263,9 +263,9 @@ fun SlideSettingsTab(
         byId.values.toList()
     }
 
-    var activeDrawer by remember { mutableStateOf<String?>(null) } // "library" | "states" | "rolling"
-    var librarySubTab by remember { mutableStateOf("slides") } // "slides" | "groups"
-    var libraryFilter by remember { mutableStateOf("all") } // "all" | "system" | "upload" | "custom_text"
+    var activeDrawer by remember { mutableStateOf<String?>(null) } // "library" | "groups" | "states"
+    var libraryFilter by remember { mutableStateOf("all") } // "all" | "system" | "custom"
+    var customTypeFilter by remember { mutableStateOf("all") } // "all" | "text" | "image" | "video"
     var expandedStateKey by remember { mutableStateOf<String?>(SlideshowTargetState.STANDBY.key) }
     var expandedLibrarySlideId by remember { mutableStateOf<String?>(null) }
 
@@ -342,6 +342,15 @@ fun SlideSettingsTab(
 
     fun addSlideToLibrary(newSlide: SlideItem) {
         saveLibrary(slideLibrary + newSlide)
+        val isNewCustom = newSlide.type in setOf("text", "image", "video")
+        if (isNewCustom && libraryFilter == "system") {
+            libraryFilter = "custom"
+            customTypeFilter = newSlide.type
+        } else if (isNewCustom && libraryFilter == "custom" && customTypeFilter != "all" && customTypeFilter != newSlide.type) {
+            customTypeFilter = newSlide.type
+        } else if (!isNewCustom && libraryFilter == "custom") {
+            libraryFilter = "system"
+        }
         actions.onPostStatusMessage("✅ Slide '${resolveSlideDisplayName(newSlide)}' berhasil ditambahkan ke Library.")
     }
 
@@ -349,41 +358,36 @@ fun SlideSettingsTab(
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         HybridSectionCard(
             title = "Struktur Pengelolaan Slideshow",
-            subtitle = "Siapkan konten terlebih dahulu di Library Slide, lalu pilih multi-slide & konten HUD pada masing-masing Mode Tayang"
+            subtitle = "1. Siapkan Library Slide → 2. Kelola Group Slide + Konten HUD → 3. Hubungkan ke State Slideshow"
         ) {
             HybridNavigationRow(
                 label = "1. Library Slide",
-                description = "Pengaturan umum slideshow (Auto-Play, Durasi Default, Resolusi Video) serta kelola semua konten slide System, Gambar, Video & Text",
+                description = "Pengaturan umum slideshow serta kelola semua konten System dan Custom (Text, Image & Video)",
                 valueSummary = "${slideLibrary.size} Slide",
                 icon = Icons.Default.Collections,
                 accentBadgeColor = Color(0xFFC084FC),
                 onClick = { activeDrawer = "library" }
             )
             HybridNavigationRow(
-                label = "2. State & Mode Tayang Slideshow",
-                description = "Pilih List Slide (multi-checklist) dan atur 9 Konten HUD (Tampil/Hide, Posisi 4 Sudut & Prioritas) untuk setiap state tayang",
-                valueSummary = "${SlideshowTargetState.entries.size} Mode Tayang",
-                icon = Icons.Default.Layers,
-                accentBadgeColor = Color(0xFFC084FC),
-                onClick = { activeDrawer = "states" }
-            )
-            val rollingSummary = if (settings.standbySlideshow.enabled) {
-                "Aktif (${settings.standbySlideshow.resolvedDurationMainMinutes()} mnt / ${settings.standbySlideshow.resolvedRepeatCount()}x)"
-            } else {
-                "Standby Nonaktif"
-            }
-            HybridNavigationRow(
-                label = "3. Pergantian / Rolling Tampilan",
-                description = "Atur pergantian otomatis antara Layar Utama dan Fullscreen untuk Standby, Idul Fitri & Idul Adha",
-                valueSummary = rollingSummary,
-                icon = Icons.Default.Refresh,
+                label = "2. Group Slide + Konten HUD",
+                description = "Atur Group tampilan Layar Utama (Area Slide) dan Fullscreen beserta posisi 4 sudut & prioritas Konten HUD",
+                valueSummary = "${settings.slideGroups.size} Group",
+                icon = Icons.Default.Dashboard,
                 accentBadgeColor = Color(0xFF38BDF8),
-                onClick = { activeDrawer = "rolling" }
+                onClick = { activeDrawer = "groups" }
+            )
+            HybridNavigationRow(
+                label = "3. State Slideshow",
+                description = "Panggil Nama Group untuk setiap state tayang serta atur pergantian (rolling) Layar Utama ↔ Fullscreen",
+                valueSummary = "${SlideshowTargetState.entries.size} State",
+                icon = Icons.Default.Layers,
+                accentBadgeColor = Color(0xFF34D399),
+                onClick = { activeDrawer = "states" }
             )
         }
 
         HybridInfoBanner(
-            text = "Alur simpel: (1) Buat/upload dan beri nama konten di Library Slide terlebih dahulu (menghapus slide di Library otomatis menghapusnya dari semua state). (2) Masuk ke State & Mode Tayang Slideshow untuk mencentang slide yang tampil dan mengatur posisi 4 sudut serta prioritas Konten HUD.",
+            text = "Alur simpel: (1) Kelola konten System & Custom (Text, Image, Video) di Library Slide. (2) Buat Group Slide + Konten HUD untuk Layar Utama & Fullscreen. (3) Panggil Group tersebut di State Slideshow.",
             accentColor = Color(0xFF38BDF8)
         )
     }
@@ -392,20 +396,23 @@ fun SlideSettingsTab(
     when (activeDrawer) {
         "library" -> {
             HybridSideDrawer(
-                title = "Library Slide",
-                subtitle = "${slideLibrary.size} slide tersimpan • Pengaturan umum & gudang seluruh konten slide",
+                title = "1. Library Slide",
+                subtitle = "${slideLibrary.size} slide tersimpan • Filter All, System & Custom (Text, Image, Video)",
                 accentColor = Color(0xFFC084FC),
                 onDismiss = { activeDrawer = null }
             ) {
                 LibrarySlideDrawerContent(
                     settings = settings,
                     slideLibrary = slideLibrary,
-                    librarySubTab = librarySubTab,
-                    onLibrarySubTabChange = { librarySubTab = it },
                     libraryFilter = libraryFilter,
+                    customTypeFilter = customTypeFilter,
                     expandedLibrarySlideId = expandedLibrarySlideId,
                     actions = actions,
-                    onFilterChange = { libraryFilter = it },
+                    onFilterChange = { nextFilter ->
+                        libraryFilter = nextFilter
+                        if (nextFilter != "custom") customTypeFilter = "all"
+                    },
+                    onCustomTypeFilterChange = { customTypeFilter = it },
                     onToggleExpandSlide = { id ->
                         expandedLibrarySlideId = if (expandedLibrarySlideId == id) null else id
                     },
@@ -439,11 +446,26 @@ fun SlideSettingsTab(
             }
         }
 
+        "groups" -> {
+            HybridSideDrawer(
+                title = "2. Group Slide + Konten HUD",
+                subtitle = "${settings.slideGroups.size} group tersimpan • Layar Utama (Area Slide) & Fullscreen",
+                accentColor = Color(0xFF38BDF8),
+                onDismiss = { activeDrawer = null }
+            ) {
+                LibraryGroupManagerSection(
+                    settings = settings,
+                    slideLibrary = slideLibrary,
+                    actions = actions
+                )
+            }
+        }
+
         "states" -> {
             HybridSideDrawer(
-                title = "State & Mode Tayang Slideshow",
-                subtitle = "${SlideshowTargetState.entries.size} mode tayang • Panggil Nama Group dari Library",
-                accentColor = Color(0xFFC084FC),
+                title = "3. State Slideshow",
+                subtitle = "${SlideshowTargetState.entries.size} state tayang • Panggil Nama Group & atur Rolling",
+                accentColor = Color(0xFF34D399),
                 onDismiss = { activeDrawer = null }
             ) {
                 StateSlideshowDrawerContent(
@@ -456,20 +478,9 @@ fun SlideSettingsTab(
                     },
                     onUpdateStateConfig = ::updateStateConfig,
                     onOpenLibraryGroups = {
-                        librarySubTab = "groups"
-                        activeDrawer = "library"
+                        activeDrawer = "groups"
                     }
                 )
-            }
-        }
-
-        "rolling" -> {
-            HybridSideDrawer(
-                title = "Pergantian / Rolling Tampilan",
-                subtitle = "Atur jeda pergantian antara Layar Utama dan Fullscreen",
-                accentColor = Color(0xFF38BDF8),
-                onDismiss = { activeDrawer = null }
-            ) {
                 RollingSlideshowDrawerContent(
                     settings = settings,
                     actions = actions
@@ -639,12 +650,12 @@ private fun RollingSlideshowDrawerContent(
 private fun LibrarySlideDrawerContent(
     settings: AppStateSettings,
     slideLibrary: List<SlideItem>,
-    librarySubTab: String,
-    onLibrarySubTabChange: (String) -> Unit,
     libraryFilter: String,
+    customTypeFilter: String,
     expandedLibrarySlideId: String?,
     actions: SettingsActions,
     onFilterChange: (String) -> Unit,
+    onCustomTypeFilterChange: (String) -> Unit,
     onToggleExpandSlide: (String) -> Unit,
     onCreateSlideItem: (String) -> SlideItem,
     onAddSlideToLibrary: (SlideItem) -> Unit,
@@ -654,24 +665,6 @@ private fun LibrarySlideDrawerContent(
 ) {
     val palette = LocalJwsTheme.current
     val slideConfig = settings.slideConfig
-
-    GroupTabBar(
-        tabs = listOf(
-            GroupTabSpec("slides", "Daftar Slide (${slideLibrary.size})", Icons.Default.Collections),
-            GroupTabSpec("groups", "Group Slideshow & Konten HUD (${settings.slideGroups.size})", Icons.Default.Dashboard)
-        ),
-        selectedId = librarySubTab,
-        onSelect = onLibrarySubTabChange
-    )
-
-    if (librarySubTab == "groups") {
-        LibraryGroupManagerSection(
-            settings = settings,
-            slideLibrary = slideLibrary,
-            actions = actions
-        )
-        return
-    }
 
     // ==================== 1. PENGATURAN UMUM SLIDESHOW (INSIDE LIBRARY SLIDE) ====================
     HybridSectionCard(
@@ -816,21 +809,45 @@ private fun LibrarySlideDrawerContent(
             }
         }
 
-        // Filter by source
+        // Filter: All | System | Custom (Text, Image & Video)
+        val systemCount = remember(slideLibrary) { slideLibrary.count { it.type !in setOf("text", "image", "video") } }
+        val customList = remember(slideLibrary) { slideLibrary.filter { it.type in setOf("text", "image", "video") } }
+        val customTextCount = remember(customList) { customList.count { it.type == "text" } }
+        val customImageCount = remember(customList) { customList.count { it.type == "image" } }
+        val customVideoCount = remember(customList) { customList.count { it.type == "video" } }
+
         HybridSegmentedRow(
             options = listOf(
-                "all" to "Semua",
-                SlideItem.SOURCE_SYSTEM to "System",
-                SlideItem.SOURCE_UPLOAD to "Media",
-                SlideItem.SOURCE_CUSTOM_TEXT to "Text Slide"
+                "all" to "All (${slideLibrary.size})",
+                "system" to "System ($systemCount)",
+                "custom" to "Custom (${customList.size})"
             ),
             selectedId = libraryFilter,
             onSelect = onFilterChange
         )
 
-        val filteredSlides = remember(slideLibrary, libraryFilter) {
-            if (libraryFilter == "all") slideLibrary
-            else slideLibrary.filter { it.resolvedSource() == libraryFilter }
+        if (libraryFilter == "custom") {
+            HybridSegmentedRow(
+                options = listOf(
+                    "all" to "Semua (${customList.size})",
+                    "text" to "Text ($customTextCount)",
+                    "image" to "Image ($customImageCount)",
+                    "video" to "Video ($customVideoCount)"
+                ),
+                selectedId = customTypeFilter,
+                onSelect = onCustomTypeFilterChange
+            )
+        }
+
+        val filteredSlides = remember(slideLibrary, libraryFilter, customTypeFilter) {
+            when (libraryFilter) {
+                "system" -> slideLibrary.filter { it.type !in setOf("text", "image", "video") }
+                "custom" -> slideLibrary.filter { s ->
+                    s.type in setOf("text", "image", "video") &&
+                        (customTypeFilter == "all" || s.type == customTypeFilter)
+                }
+                else -> slideLibrary
+            }
         }
 
         filteredSlides.forEach { slide ->
@@ -1179,7 +1196,7 @@ private fun StateSlideshowDrawerContent(
     onOpenLibraryGroups: () -> Unit
 ) {
     HybridInfoBanner(
-        text = "Pilih dan panggil Nama Group Slideshow yang sudah dikelola di Library Slideshow → Group Slideshow & Konten HUD. Pengaturan slide & Konten HUD tidak perlu diatur ulang di sini.",
+        text = "Pilih dan panggil Nama Group yang sudah dikelola di 2. Group Slide + Konten HUD. Pengaturan slide & Konten HUD tidak perlu diatur ulang di sini.",
         accentColor = Color(0xFF38BDF8)
     )
     Row(
@@ -1187,7 +1204,7 @@ private fun StateSlideshowDrawerContent(
         horizontalArrangement = Arrangement.End
     ) {
         HybridButton(
-            label = "Kelola Group di Library",
+            label = "Kelola Group Slide + Konten HUD",
             icon = Icons.Default.Dashboard,
             isPrimary = true,
             onClick = onOpenLibraryGroups

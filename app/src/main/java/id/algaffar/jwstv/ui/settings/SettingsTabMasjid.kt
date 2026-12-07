@@ -315,7 +315,10 @@ fun MasjidQrSettingsTab(
                         )
                     }
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Text(
                         text = qr.label.ifBlank { "Infaq Digital Masjid" },
                         color = palette.textPrimary,
@@ -518,7 +521,10 @@ fun OnlineFinanceSettingsTab(
                             .background(Color.White)
                             .padding(8.dp)
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         Text("LAPORAN KEUANGAN ONLINE", color = palette.accent, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
                         if (fin.bankName.isNotBlank() || fin.nomorRekening.isNotBlank()) {
                             Text(

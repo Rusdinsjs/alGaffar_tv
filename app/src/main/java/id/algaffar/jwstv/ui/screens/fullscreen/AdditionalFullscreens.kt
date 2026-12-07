@@ -201,13 +201,14 @@ fun DoaAdzanFullscreen(
         )
 
         // Bottom-Left Status Indicator
+        val doaPalette = LocalJwsTheme.current
         Row(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding(start = 36.dp, bottom = 32.dp)
                 .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF020617).copy(alpha = 0.78f))
-                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
+                .background(doaPalette.bgCard)
+                .border(1.dp, doaPalette.accent.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
                 .padding(horizontal = 22.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -216,11 +217,11 @@ fun DoaAdzanFullscreen(
                 modifier = Modifier
                     .size(10.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(LocalJwsTheme.current.accent)
+                    .background(doaPalette.accent)
             )
             Text(
                 text = "MENUJU WAKTU MENUNGGU IQOMAH",
-                color = Color.White.copy(alpha = 0.78f),
+                color = doaPalette.textSecondary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 2.sp

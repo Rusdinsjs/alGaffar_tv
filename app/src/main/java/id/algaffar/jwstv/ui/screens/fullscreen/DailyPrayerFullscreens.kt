@@ -63,7 +63,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.annotation.DrawableRes
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.ContentScale
@@ -217,7 +219,7 @@ fun TartilTarhimFullscreen(
                 subtitle = "Menuju $prayerLabel",
                 countdownSeconds = adzanSeconds,
                 isTarhim = isTarhim,
-                accentColor = if (isTarhim) tarhimAmber else palette.accent
+                accentColor = palette.accent
             )
         }
     }
@@ -342,16 +344,15 @@ private fun TartilTarhimStatusCard(
     isTarhim: Boolean,
     accentColor: Color
 ) {
-    val borderColor = if (isTarhim) {
-        Color(0xFFFBBF24).copy(alpha = 0.28f)
-    } else {
-        Color.White.copy(alpha = 0.14f)
-    }
-    val subtitleColor = if (isTarhim) {
-        Color(0xFFFDE68A).copy(alpha = 0.80f)
-    } else {
-        Color.White.copy(alpha = 0.72f)
-    }
+    val palette = LocalJwsTheme.current
+    val borderColor = palette.accent.copy(alpha = 0.45f)
+    val subtitleColor = palette.accent
+    val cardBgBrush = Brush.linearGradient(
+        colors = listOf(
+            lerp(palette.bgSecondary, palette.accent, 0.24f).copy(alpha = 0.90f),
+            lerp(palette.bgPrimary, palette.accent, 0.14f).copy(alpha = 0.90f)
+        )
+    )
 
     val safeSec = countdownSeconds.coerceAtLeast(0L)
     val hrs = safeSec / 3600L
@@ -366,7 +367,7 @@ private fun TartilTarhimStatusCard(
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(20.dp))
-            .background(Color.Black.copy(alpha = 0.62f))
+            .background(cardBgBrush)
             .border(1.5.dp, borderColor, RoundedCornerShape(20.dp))
             .padding(horizontal = 28.dp, vertical = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -377,7 +378,7 @@ private fun TartilTarhimStatusCard(
         Column(verticalArrangement = Arrangement.Center) {
             Text(
                 text = title,
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 36.sp,
                 fontWeight = FontWeight.Black,
                 style = TextStyle(
@@ -406,7 +407,7 @@ private fun TartilTarhimStatusCard(
 
         Text(
             text = formattedCountdown,
-            color = Color.White,
+            color = palette.textPrimary,
             fontSize = 79.sp,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Bold,
@@ -914,27 +915,27 @@ fun AdzanFullscreen(
             }
         }
 
-        // Bottom-Left Muadzin Card (2x enlarged area & content; hidden if name is blank OR adzan audio is enabled)
+        // Bottom-Left Muadzin Info (transparent card, bordered icon; hidden if name is blank OR adzan audio is enabled)
         val muadzinName = stageCfg.muadzin.trim()
         if (muadzinName.isNotEmpty() && !stageCfg.isAdzan) {
+            val textShadow = Shadow(
+                color = Color.Black.copy(alpha = 0.75f),
+                offset = Offset(0f, 3f),
+                blurRadius = 14f
+            )
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(40.dp)
-                    .widthIn(max = 1320.dp)
-                    .clip(RoundedCornerShape(40.dp))
-                    .background(Color(0xFF0F172A).copy(alpha = 0.85f))
-                    .border(2.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(40.dp))
-                    .padding(horizontal = 56.dp, vertical = 32.dp),
+                    .padding(start = 36.dp, bottom = 32.dp, end = 380.dp)
+                    .widthIn(max = 1320.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(32.dp)
+                horizontalArrangement = Arrangement.spacedBy(24.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(theme.accentEnd.copy(alpha = 0.20f))
-                        .border(2.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(24.dp))
-                        .padding(24.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .border(2.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(20.dp))
+                        .padding(16.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Person,
@@ -943,20 +944,26 @@ fun AdzanFullscreen(
                         modifier = Modifier.size(64.dp)
                     )
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = "MUADZIN",
-                        color = Color.White.copy(alpha = 0.65f),
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 6.sp
+                        style = TextStyle(
+                            color = Color.White.copy(alpha = 0.75f),
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 6.sp,
+                            shadow = textShadow
+                        )
                     )
                     Text(
                         text = muadzinName,
-                        color = Color.White,
-                        fontSize = 60.sp,
-                        lineHeight = 68.sp,
-                        fontWeight = FontWeight.ExtraBold,
+                        style = TextStyle(
+                            color = Color.White,
+                            fontSize = 60.sp,
+                            lineHeight = 68.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            shadow = textShadow
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

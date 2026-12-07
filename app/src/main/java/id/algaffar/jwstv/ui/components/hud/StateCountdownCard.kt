@@ -19,7 +19,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -48,8 +50,8 @@ fun formatCountdownMMSS(seconds: Long): String {
  * (`Adzan`, `Do'a Setelah Adzan`, `Pelaksanaan Sholat`, `Khutbah`, `Waktu Jum'at`, `Tarawih`,
  * `Idul Fitri`, `Idul Adha`, `Info Qurban`, etc.).
  *
- * Guarantees 100% identical size, proportions, high-contrast dark glass surface,
- * and active JWS theme (`LocalJwsTheme.current.accent`) across every state without code duplication.
+ * Guarantees 100% identical size, proportions, high-contrast themed surface,
+ * and active JWS theme (`LocalJwsTheme.current`) across every state without code duplication.
  */
 @Composable
 fun StateCountdownCard(
@@ -62,12 +64,18 @@ fun StateCountdownCard(
     val palette = LocalJwsTheme.current
     val resolvedLabel = label.trim().ifBlank { "SISA WAKTU" }.uppercase()
     val shape = RoundedCornerShape(26.dp)
+    val cardBgBrush = Brush.linearGradient(
+        colors = listOf(
+            lerp(palette.bgSecondary, palette.accent, 0.26f).copy(alpha = 0.92f),
+            lerp(palette.bgPrimary, palette.accent, 0.16f).copy(alpha = 0.92f)
+        )
+    )
 
     Row(
         modifier = modifier
             .defaultMinSize(minWidth = 280.dp)
             .clip(shape)
-            .background(Color(0xFF020617).copy(alpha = 0.86f))
+            .background(cardBgBrush)
             .border(2.dp, palette.accent.copy(alpha = 0.55f), shape)
             .padding(horizontal = 28.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -94,7 +102,7 @@ fun StateCountdownCard(
         ) {
             Text(
                 text = resolvedLabel,
-                color = Color.White.copy(alpha = 0.68f),
+                color = palette.textSecondary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 2.6.sp,
@@ -104,7 +112,7 @@ fun StateCountdownCard(
             )
             Text(
                 text = valueText,
-                color = Color.White,
+                color = palette.textPrimary,
                 fontSize = 48.sp,
                 lineHeight = 50.sp,
                 fontFamily = if (isMonospaceValue) FontFamily.Monospace else FontFamily.SansSerif,

@@ -40,12 +40,14 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import id.algaffar.jwstv.ui.theme.LocalJwsTheme
 import id.algaffar.jwstv.ui.theme.LocalPerformanceMode
 
 private val GravityEaseIn = CubicBezierEasing(0.55f, 0.055f, 0.675f, 0.19f)
@@ -63,6 +65,7 @@ fun FlipDigitCard(
     glowColor: Color = Color.White.copy(alpha = 0.25f),
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalJwsTheme.current
     val isPerformanceMode = LocalPerformanceMode.current
 
     var displayedCurrent by remember { mutableStateOf(digit) }
@@ -105,20 +108,26 @@ fun FlipDigitCard(
     val borderColor = if (isWarning) {
         Color(0xFFEF4444).copy(alpha = 0.72f)
     } else {
-        Color.White.copy(alpha = 0.16f)
+        palette.accent.copy(alpha = 0.45f)
     }
 
-    val digitColor = if (isWarning) Color(0xFFFEF2F2) else Color.White
-    val activeGlow = if (isWarning) Color(0xFFEF4444).copy(alpha = 0.55f) else glowColor
+    val digitColor = if (isWarning) Color(0xFFFEF2F2) else palette.textPrimary
+    val activeGlow = if (isWarning) Color(0xFFEF4444).copy(alpha = 0.55f) else palette.accent.copy(alpha = 0.45f)
 
-    val topFlapBrush = remember {
+    val topFlapBrush = remember(palette.bgSecondary, palette.bgPrimary, palette.accent) {
         Brush.verticalGradient(
-            colors = listOf(Color(0xFF1E293B), Color(0xFF131C2E), Color(0xFF0D1424))
+            colors = listOf(
+                lerp(palette.bgSecondary, palette.accent, 0.22f),
+                lerp(palette.bgPrimary, palette.accent, 0.12f)
+            )
         )
     }
-    val bottomFlapBrush = remember {
+    val bottomFlapBrush = remember(palette.bgPrimary, palette.bgSecondary, palette.accent) {
         Brush.verticalGradient(
-            colors = listOf(Color(0xFF090E1A), Color(0xFF11192B), Color(0xFF172236))
+            colors = listOf(
+                lerp(palette.bgPrimary, palette.accent, 0.12f),
+                lerp(palette.bgSecondary, palette.accent, 0.22f)
+            )
         )
     }
 
@@ -177,7 +186,7 @@ fun FlipDigitCard(
         modifier = modifier
             .size(width = cardWidth, height = cardHeight)
             .clip(outerShape)
-            .background(Color(0xFF0A0F1C))
+            .background(palette.bgPrimary)
             .border(2.5.dp, borderColor, outerShape)
             .padding(2.dp)
     ) {
@@ -275,16 +284,21 @@ fun FlipDigitCard(
             )
 
             // Left & Right Brushed Metallic Hinge Pins
-            val hingeBrush = remember(isWarning) {
+            val hingeBrush = remember(isWarning, palette.accent, palette.bgSecondary, palette.bgPrimary) {
                 if (isWarning) {
                     Brush.verticalGradient(
                         colors = listOf(Color(0xFFF87171), Color(0xFF991B1B), Color(0xFF0F172A))
                     )
                 } else {
                     Brush.verticalGradient(
-                        colors = listOf(Color(0xFF94A3B8), Color(0xFF334155), Color(0xFF0F172A))
+                        colors = listOf(palette.accent.copy(alpha = 0.65f), palette.bgSecondary, palette.bgPrimary)
                     )
                 }
+            }
+            val hingeBorderColor = if (isWarning) {
+                Color.White.copy(alpha = 0.22f)
+            } else {
+                palette.accent.copy(alpha = 0.35f)
             }
             Box(
                 modifier = Modifier
@@ -293,7 +307,7 @@ fun FlipDigitCard(
                     .size(width = 12.dp, height = 40.dp)
                     .clip(RoundedCornerShape(4.dp))
                     .background(hingeBrush)
-                    .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(4.dp))
+                    .border(1.dp, hingeBorderColor, RoundedCornerShape(4.dp))
             )
             Box(
                 modifier = Modifier
@@ -302,7 +316,7 @@ fun FlipDigitCard(
                     .size(width = 12.dp, height = 40.dp)
                     .clip(RoundedCornerShape(4.dp))
                     .background(hingeBrush)
-                    .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(4.dp))
+                    .border(1.dp, hingeBorderColor, RoundedCornerShape(4.dp))
             )
         }
     }
@@ -324,6 +338,7 @@ fun FlipCountdown(
     modifier: Modifier = Modifier,
     hoursText: String? = null
 ) {
+    val palette = LocalJwsTheme.current
     val isPerformanceMode = LocalPerformanceMode.current
     val hours = hoursText?.padStart(2, '0')?.takeLast(2)
     val mins = minutesText.padStart(2, '0').takeLast(2)
@@ -345,7 +360,7 @@ fun FlipCountdown(
         a
     }
 
-    val dotColor = if (isWarning) Color(0xFFF87171) else Color.White
+    val dotColor = if (isWarning) Color(0xFFF87171) else palette.accent
 
     @Composable
     fun ColonDots() {
