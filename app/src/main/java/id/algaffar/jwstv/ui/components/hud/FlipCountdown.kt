@@ -36,6 +36,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -45,12 +48,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.algaffar.jwstv.ui.theme.LocalPerformanceMode
 
-private val RollEaseNatural = CubicBezierEasing(0.32f, 0.0f, 0.15f, 1.0f)
+private val GravityEaseIn = CubicBezierEasing(0.55f, 0.055f, 0.675f, 0.19f)
+private val MechanicalEaseOut = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1.0f)
 
 /**
- * Single Rolling Drum (Bottom-to-Top) digit card (`340 x 445 dp` for 1920x1080 TV).
- * - Rolls upward from bottom to top (`+cardHeight -> 0` for new digit, `0 -> -cardHeight` for old digit) when [digit] changes.
- * - Automatically skips animation when `LocalPerformanceMode.current` is enabled for Mali-450 stability.
+ * Single 3D Mechanical Split-Flap (Flip-Flop / Plif-Plof) digit card (`1.3x` scaled for 1920x1080 TV: `340 x 445 dp`).
+ * - Only animates when [digit] actually changes.
+ * - Automatically skips 3D flap animation when `LocalPerformanceMode.current` is enabled for Mali-450 stability.
  */
 @Composable
 fun FlipDigitCard(
@@ -63,26 +67,38 @@ fun FlipDigitCard(
 
     var displayedCurrent by remember { mutableStateOf(digit) }
     var displayedPrev by remember { mutableStateOf(digit) }
-    var isRolling by remember { mutableStateOf(false) }
-    val rollProgress = remember { Animatable(1f) }
+    var isFlipping by remember { mutableStateOf(false) }
+    val flipProgress = remember { Animatable(1f) }
 
-    LaunchedEffect(digit) {
+    LaunchedEffect(digit, isPerformanceMode) {
         if (digit == displayedCurrent) return@LaunchedEffect
+        if (isPerformanceMode) {
+            displayedPrev = digit
+            displayedCurrent = digit
+            isFlipping = false
+            flipProgress.snapTo(1f)
+            return@LaunchedEffect
+        }
 
         displayedPrev = displayedCurrent
         displayedCurrent = digit
-        isRolling = true
-        rollProgress.snapTo(0f)
-        rollProgress.animateTo(
+        isFlipping = true
+        flipProgress.snapTo(0f)
+        flipProgress.animateTo(
+            targetValue = 0.5f,
+            animationSpec = tween(durationMillis = 250, easing = GravityEaseIn)
+        )
+        flipProgress.animateTo(
             targetValue = 1.0f,
-            animationSpec = tween(durationMillis = 480, easing = RollEaseNatural)
+            animationSpec = tween(durationMillis = 270, easing = MechanicalEaseOut)
         )
         displayedPrev = digit
-        isRolling = false
+        isFlipping = false
     }
 
     val cardWidth = 340.dp
     val cardHeight = 445.dp
+    val halfHeight = 222.5.dp
     val outerShape = RoundedCornerShape(40.dp)
     val innerShape = RoundedCornerShape(37.dp)
 
@@ -95,33 +111,46 @@ fun FlipDigitCard(
     val digitColor = if (isWarning) Color(0xFFFEF2F2) else Color.White
     val activeGlow = if (isWarning) Color(0xFFEF4444).copy(alpha = 0.55f) else glowColor
 
-    val cardBrush = remember {
+    val topFlapBrush = remember {
         Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFF1E293B),
-                Color(0xFF131C2E),
-                Color(0xFF0D1424),
-                Color(0xFF11192B),
-                Color(0xFF172236)
-            )
+            colors = listOf(Color(0xFF1E293B), Color(0xFF131C2E), Color(0xFF0D1424))
         )
     }
-
-    val drumShadeBrush = remember {
+    val bottomFlapBrush = remember {
         Brush.verticalGradient(
-            0.0f to Color.Black.copy(alpha = 0.55f),
-            0.18f to Color.Transparent,
-            0.82f to Color.Transparent,
-            1.0f to Color.Black.copy(alpha = 0.55f)
+            colors = listOf(Color(0xFF090E1A), Color(0xFF11192B), Color(0xFF172236))
         )
     }
 
     @Composable
-    fun DigitFace(char: Char, modifier: Modifier = Modifier) {
+    fun DigitFace(char: Char, isTopHalf: Boolean) {
         Box(
-            modifier = modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(cardHeight)
+                .graphicsLayer {
+                    translationY = if (isTopHalf) 0f else -halfHeight.toPx()
+                },
             contentAlignment = Alignment.Center
         ) {
+            Text(
+                text = char.toString(),
+                color = digitColor,
+                fontSize = 312.sp,
+                lineHeight = 312.sp,
+                fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.Black,
+                maxLines = 1,
+                softWrap = false,
+                style = TextStyle(
+                    fontFeatureSettings = "tnum",
+                    drawStyle = Stroke(
+                        width = 8f,
+                        join = StrokeJoin.Round
+                    ),
+                    platformStyle = PlatformTextStyle(includeFontPadding = false)
+                )
+            )
             Text(
                 text = char.toString(),
                 color = digitColor,
@@ -156,59 +185,131 @@ fun FlipDigitCard(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(innerShape)
-                .clipToBounds()
-                .background(cardBrush)
         ) {
-            if (isRolling) {
-                // Outgoing old digit rolls upward & curves away toward top of drum
-                DigitFace(
-                    char = displayedPrev,
-                    modifier = Modifier.graphicsLayer {
-                        val p = rollProgress.value
-                        val travel = size.height * 0.74f
-                        translationY = -travel * p
-                        scaleX = 1f - (0.08f * p)
-                        scaleY = 1f - (0.16f * p)
-                        alpha = (1f - (p * 0.85f)).coerceIn(0f, 1f)
-                    }
-                )
-                // Incoming new digit rolls upward from bottom into center of drum
-                DigitFace(
-                    char = displayedCurrent,
-                    modifier = Modifier.graphicsLayer {
-                        val p = rollProgress.value
-                        val travel = size.height * 0.74f
-                        translationY = travel * (1f - p)
-                        scaleX = 0.92f + (0.08f * p)
-                        scaleY = 0.84f + (0.16f * p)
-                        alpha = (0.15f + (p * 0.85f)).coerceIn(0f, 1f)
-                    }
-                )
-            } else {
-                DigitFace(char = displayedCurrent)
-            }
-
-            // Cylindrical drum top/bottom shading overlay
+            // 1. Static Top Half (shows NEW digit underneath falling top flap)
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(drumShadeBrush)
-            )
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(halfHeight)
+                    .clipToBounds()
+                    .background(topFlapBrush)
+            ) {
+                DigitFace(char = displayedCurrent, isTopHalf = true)
+            }
 
-            // Subtle horizontal center hairline
+            // 2. Static Bottom Half (holds OLD digit while flip is in progress)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(halfHeight)
+                    .clipToBounds()
+                    .background(bottomFlapBrush)
+            ) {
+                DigitFace(
+                    char = if (isFlipping && flipProgress.value < 0.99f) displayedPrev else displayedCurrent,
+                    isTopHalf = false
+                )
+            }
+
+            val p = flipProgress.value
+
+            // 3. Animated Top Flap (0.0 -> 0.5: rotates 0 deg -> -90 deg around bottom edge)
+            if (isFlipping && p < 0.5f) {
+                val localT = (p / 0.5f).coerceIn(0f, 1f)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(halfHeight)
+                        .graphicsLayer {
+                            transformOrigin = TransformOrigin(0.5f, 1.0f)
+                            rotationX = -90f * localT
+                            cameraDistance = 18f * density
+                        }
+                        .clipToBounds()
+                        .background(topFlapBrush)
+                ) {
+                    DigitFace(char = displayedPrev, isTopHalf = true)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.55f * localT))
+                    )
+                }
+            }
+
+            // 4. Animated Bottom Flap (0.5 -> 1.0: rotates +90 deg -> 0 deg around top edge)
+            if (isFlipping && p >= 0.5f) {
+                val localT = ((p - 0.5f) / 0.5f).coerceIn(0f, 1f)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(halfHeight)
+                        .graphicsLayer {
+                            transformOrigin = TransformOrigin(0.5f, 0.0f)
+                            rotationX = 90f * (1f - localT)
+                            cameraDistance = 18f * density
+                        }
+                        .clipToBounds()
+                        .background(bottomFlapBrush)
+                ) {
+                    DigitFace(char = displayedCurrent, isTopHalf = false)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.40f * (1f - localT)))
+                    )
+                }
+            }
+
+            // Mechanical Center Split Slit (5.dp)
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .fillMaxWidth()
-                    .height(2.dp)
-                    .background(Color.Black.copy(alpha = 0.35f))
+                    .height(5.dp)
+                    .background(Color.Black.copy(alpha = 0.94f))
+            )
+
+            // Left & Right Brushed Metallic Hinge Pins
+            val hingeBrush = remember(isWarning) {
+                if (isWarning) {
+                    Brush.verticalGradient(
+                        colors = listOf(Color(0xFFF87171), Color(0xFF991B1B), Color(0xFF0F172A))
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        colors = listOf(Color(0xFF94A3B8), Color(0xFF334155), Color(0xFF0F172A))
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 6.dp)
+                    .size(width = 12.dp, height = 40.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(hingeBrush)
+                    .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(4.dp))
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 6.dp)
+                    .size(width = 12.dp, height = 40.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(hingeBrush)
+                    .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(4.dp))
             )
         }
     }
 }
 
 /**
- * 4-digit `MM : SS` (or 6-digit `HH : MM : SS` when [hoursText] is provided) Bottom-to-Top Rolling Drum countdown
+ * 4-digit `MM : SS` (or 6-digit `HH : MM : SS` when [hoursText] is provided) 3D Mechanical Split-Flap
  * (`FlipCountdown.tsx` parity) for `IqomahFullscreen`:
  * - Scaled `1.3x` for maximum mosque legibility
  * - No `"MENIT"` / `"DETIK"` labels (clean vertically centered pulsing colon dots)

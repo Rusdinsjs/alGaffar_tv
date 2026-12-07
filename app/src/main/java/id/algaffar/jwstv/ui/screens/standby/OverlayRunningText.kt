@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -118,6 +119,8 @@ fun StaticFloatingOverlayBanner(
     overlay: FloatingOverlayItem?,
     position: String,
     isFullscreen: Boolean = false,
+    visibleSeconds: Int = 60,
+    hiddenSeconds: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalJwsTheme.current
@@ -125,7 +128,23 @@ fun StaticFloatingOverlayBanner(
     val normalizedPos = SlideshowGroup.normalizeCornerPosition(position)
     val isRightSide = normalizedPos == SlideshowGroup.POS_TOP_RIGHT || normalizedPos == SlideshowGroup.POS_BOTTOM_RIGHT
     val messageText = overlay?.message?.trim().orEmpty()
-    val isVisible = messageText.isNotBlank()
+
+    // Siklus Tampilan Global: tampil `visibleSeconds`, sembunyi `hiddenSeconds`, berulang.
+    // hiddenSeconds <= 0 => selalu tampil (sama dengan versi desktop).
+    var cycleVisible by remember { mutableStateOf(true) }
+    LaunchedEffect(visibleSeconds, hiddenSeconds) {
+        cycleVisible = true
+        if (hiddenSeconds <= 0) return@LaunchedEffect
+        val visibleMs = (if (visibleSeconds > 0) visibleSeconds else 60) * 1000L
+        val hiddenMs = hiddenSeconds * 1000L
+        while (true) {
+            cycleVisible = true
+            kotlinx.coroutines.delay(visibleMs)
+            cycleVisible = false
+            kotlinx.coroutines.delay(hiddenMs)
+        }
+    }
+    val isVisible = messageText.isNotBlank() && cycleVisible
 
     // Flush flat on the outer edge (left or right), rounded on the inner end — capped at 40.dp so 3+ line overlays stay clean
     val overlayShape = if (isRightSide) {

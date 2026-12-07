@@ -308,6 +308,16 @@ fun SlideSettingsTab(
     fun createSlideItem(type: String): SlideItem {
         val meta = slideMetaFor(type)
         val newId = "slide_${System.currentTimeMillis()}_$type"
+        val existingTitles = slideLibrary.map { resolveSlideDisplayName(it).trim().lowercase() }.toSet()
+        val autoTitle = if (meta.label.lowercase() !in existingTitles) {
+            meta.label
+        } else {
+            var counter = 2
+            while ("${meta.label} #$counter".lowercase() in existingTitles) {
+                counter++
+            }
+            "${meta.label} #$counter"
+        }
         val source = when (type) {
             "text" -> SlideItem.SOURCE_CUSTOM_TEXT
             "image", "video" -> SlideItem.SOURCE_UPLOAD
@@ -315,7 +325,7 @@ fun SlideSettingsTab(
         }
         return SlideItem(
             id = newId,
-            title = meta.label,
+            title = autoTitle,
             content = when (type) {
                 "welcome" -> SlideItem.DEFAULT_WELCOME_TEMPLATE
                 "analog_clock" -> "Jam Analog Besar"
@@ -830,6 +840,7 @@ private fun LibrarySlideDrawerContent(
                 index = realIdx.coerceAtLeast(0),
                 totalCount = slideLibrary.size,
                 slide = slide,
+                existingSlideIds = slideLibrary.map { it.id },
                 isExpanded = isSlideExpanded,
                 assetsRootDir = actions.assetsRootDir,
                 onToggleExpand = { onToggleExpandSlide(slide.id) },
@@ -845,8 +856,33 @@ private fun LibrarySlideDrawerContent(
                 onUpdate = { updated ->
                     if (realIdx in slideLibrary.indices) {
                         val list = slideLibrary.toMutableList()
+                        val oldId = slideLibrary[realIdx].id
                         list[realIdx] = updated
-                        onSaveLibrary(list)
+                        if (oldId != updated.id) {
+                            actions.onUpdateSettings { prev ->
+                                val remappedGroups = prev.slideGroups.map { grp ->
+                                    if (oldId in grp.slideIds) {
+                                        grp.copy(slideIds = grp.slideIds.map { if (it == oldId) updated.id else it })
+                                    } else {
+                                        grp
+                                    }
+                                }
+                                val remappedStates = prev.stateSlideshows.mapValues { (_, st) ->
+                                    if (oldId in st.slideIds) {
+                                        st.copy(slideIds = st.slideIds.map { if (it == oldId) updated.id else it })
+                                    } else {
+                                        st
+                                    }
+                                }
+                                prev.copy(
+                                    slideGroups = remappedGroups,
+                                    stateSlideshows = remappedStates
+                                ).withLibraryAndStates(list)
+                            }
+                            onToggleExpandSlide(updated.id)
+                        } else {
+                            onSaveLibrary(list)
+                        }
                     }
                 },
                 onDelete = {
@@ -882,7 +918,7 @@ private fun LibrarySlideDrawerContent(
 }
 
 private fun isAreaDisplayGroup(group: SlideshowGroup): Boolean =
-    group.displayArea == SlideshowDisplayArea.SLIDESHOW_BOX.key
+    group.isAreaDisplaySurface()
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1037,7 +1073,14 @@ private fun LibraryGroupManagerSection(
                         actions.onUpdateSettings { prev ->
                             val remaining = prev.slideGroups.filterNot { it.id == selectedGroup.id }
                             val clearedStates = prev.stateSlideshows.mapValues { (_, cfg) ->
-                                if (cfg.groupId == selectedGroup.id) cfg.copy(groupId = null) else cfg
+                                val nextGroupIds = cfg.groupIds.filterNot { it == selectedGroup.id }
+                                val nextAreaIds = cfg.areaGroupIds.filterNot { it == selectedGroup.id }
+                                cfg.copy(
+                                    groupId = if (cfg.groupId == selectedGroup.id) nextGroupIds.firstOrNull() else cfg.groupId,
+                                    areaGroupId = if (cfg.areaGroupId == selectedGroup.id) nextAreaIds.firstOrNull() else cfg.areaGroupId,
+                                    groupIds = nextGroupIds,
+                                    areaGroupIds = nextAreaIds
+                                )
                             }
                             prev.copy(slideGroups = remaining, stateSlideshows = clearedStates)
                         }
@@ -1088,7 +1131,7 @@ private fun LibraryGroupManagerSection(
                 slideLibrary.forEach { slide ->
                     val selected = slide.id in groupConfig.slideIds
                     HybridButton(
-                        label = (if (selected) "✓ " else "") + resolveSlideDisplayName(slide),
+                        label = "${if (selected) "✓ " else ""}${resolveSlideDisplayName(slide)} (${slide.id})",
                         isPrimary = selected,
                         onClick = {
                             val nextIds = if (selected) {
@@ -1162,9 +1205,21 @@ private fun StateSlideshowDrawerContent(
             isExpanded = expandedStateKey == targetState.key,
             onToggleExpand = { onToggleExpandState(targetState.key) },
             onUpdateConfig = { updated -> onUpdateStateConfig(targetState, updated) },
-            onSelectGroup = { groupId, isAreaSlide ->
+            onToggleGroup = { groupId, isAreaSlide ->
                 actions.onUpdateSettings { prev ->
-                    prev.assignGroupToState(targetState.key, groupId, isAreaSlide = isAreaSlide)
+                    val resolved = prev.resolveStateSlideshow(targetState, isAreaSlide = isAreaSlide)
+                    val currentIds = resolved.resolvedGroupIds(isAreaSlide = isAreaSlide)
+                    val nextIds = if (groupId in currentIds) {
+                        currentIds.filterNot { it == groupId }
+                    } else {
+                        currentIds + groupId
+                    }
+                    prev.assignGroupsToState(targetState.key, nextIds, isAreaSlide = isAreaSlide)
+                }
+            },
+            onSelectDefault = { isAreaSlide ->
+                actions.onUpdateSettings { prev ->
+                    prev.assignGroupsToState(targetState.key, emptyList(), isAreaSlide = isAreaSlide)
                 }
             },
             onOpenLibraryGroups = onOpenLibraryGroups
@@ -1182,7 +1237,8 @@ private fun StateSlideshowAccordionCard(
     isExpanded: Boolean,
     onToggleExpand: () -> Unit,
     onUpdateConfig: (StateSlideshowConfig) -> Unit,
-    onSelectGroup: (String?, Boolean) -> Unit,
+    onToggleGroup: (String, Boolean) -> Unit,
+    onSelectDefault: (Boolean) -> Unit,
     onOpenLibraryGroups: () -> Unit
 ) {
     val palette = LocalJwsTheme.current
@@ -1190,12 +1246,23 @@ private fun StateSlideshowAccordionCard(
         mutableStateOf(if (targetState.supportsDualPresentation) "area" else "fullscreen")
     }
     val isAreaSurface = targetState.supportsDualPresentation && activeSurface == "area"
-    val resolvedSlides = remember(config.slideIds, slideLibrary) {
-        config.resolvedSlides(slideLibrary)
+    val surfaceConfig = remember(settings, targetState, isAreaSurface) {
+        settings.resolveStateSlideshow(targetState, isAreaSlide = isAreaSurface)
     }
-    val boundGroupId = if (isAreaSurface) config.areaGroupId else config.groupId
-    val boundGroup = remember(settings.slideGroups, boundGroupId) {
-        boundGroupId?.let { gid -> settings.slideGroups.firstOrNull { it.id == gid } }
+    val resolvedSlides = remember(surfaceConfig.slideIds, slideLibrary) {
+        surfaceConfig.resolvedSlides(slideLibrary)
+    }
+    val selectedGroupIds = remember(surfaceConfig, isAreaSurface) {
+        surfaceConfig.resolvedGroupIds(isAreaSlide = isAreaSurface)
+    }
+    val selectedGroups = remember(settings.slideGroups, selectedGroupIds) {
+        selectedGroupIds.mapNotNull { gid -> settings.slideGroups.firstOrNull { it.id == gid } }
+    }
+    val isDefault = selectedGroups.isEmpty()
+    val groupBadgeLabel = when {
+        isDefault -> "Default (Semua Group)"
+        selectedGroups.size == 1 -> selectedGroups[0].name.ifBlank { "Group" }
+        else -> "${selectedGroups.size} Group"
     }
     val activeHudCount = remember(config.hudItems, targetState.supportsHud) {
         if (!targetState.supportsHud) 0 else config.normalizedHudItems().count { it.visible }
@@ -1258,7 +1325,7 @@ private fun StateSlideshowAccordionCard(
                             .padding(horizontal = 7.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = boundGroup?.name?.ifBlank { "Group" } ?: "Default",
+                            text = groupBadgeLabel,
                             color = Color(0xFFC084FC),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
@@ -1295,7 +1362,7 @@ private fun StateSlideshowAccordionCard(
                 }
                 Text(
                     text = if (config.enabled) {
-                        "Group: ${boundGroup?.name ?: "Default"} • ${config.totalDurationSecondsFor(settings)} dtk total siklus"
+                        "Group: $groupBadgeLabel • ${surfaceConfig.totalDurationSecondsFor(settings)} dtk total siklus"
                     } else {
                         "State dinonaktifkan"
                     },
@@ -1374,24 +1441,38 @@ private fun StateSlideshowAccordionCard(
                 val matchingGroups = settings.slideGroups.filter { grp ->
                     if (isAreaSurface) isAreaDisplayGroup(grp) else !isAreaDisplayGroup(grp)
                 }
+                val activeMatchingCount = matchingGroups.count { it.enabled }
+                val effectiveGroups = if (isDefault) matchingGroups.filter { it.enabled } else selectedGroups
+                val effectiveSlideCount = effectiveGroups.flatMap { it.resolvedSlideIds() }.distinct().size
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     HybridButton(
-                        label = (if (boundGroup == null) "✓ " else "") + "Default (Semua Slide Aktif)",
-                        isPrimary = boundGroup == null,
-                        onClick = { onSelectGroup(null, isAreaSurface) }
+                        label = (if (isDefault) "✓ " else "") + "Default (Semua Group • $activeMatchingCount aktif)",
+                        isPrimary = isDefault,
+                        onClick = { onSelectDefault(isAreaSurface) }
                     )
                     matchingGroups.forEach { grp ->
-                        val isSelected = boundGroup?.id == grp.id
+                        val isSelected = selectedGroups.any { it.id == grp.id }
                         HybridButton(
-                            label = (if (isSelected) "✓ " else "") + "${grp.name.ifBlank { "Group" }} (${grp.resolvedSlideIds().size} slide)",
+                            label = (if (isSelected) "☑ " else "☐ ") + "${grp.name.ifBlank { "Group" }} (${grp.resolvedSlideIds().size} slide)",
                             isPrimary = isSelected,
-                            onClick = { onSelectGroup(grp.id, isAreaSurface) }
+                            onClick = { onToggleGroup(grp.id, isAreaSurface) }
                         )
                     }
+                }
+                if (effectiveGroups.isNotEmpty()) {
+                    val summaryText = if (isDefault) {
+                        "Ringkasan Default — Semua Group (${effectiveGroups.size}): ${effectiveGroups.joinToString(", ") { it.name.ifBlank { "Group" } }} • $effectiveSlideCount slide"
+                    } else {
+                        "Ringkasan ${effectiveGroups.size} Group Dipanggil: ${effectiveGroups.joinToString(", ") { it.name.ifBlank { "Group" } }} • $effectiveSlideCount slide"
+                    }
+                    HybridInfoBanner(
+                        text = summaryText,
+                        accentColor = Color(0xFFC084FC)
+                    )
                 }
                 if (matchingGroups.isEmpty()) {
                     Text(
@@ -1792,6 +1873,7 @@ private fun SlideAccordionItem(
     index: Int,
     totalCount: Int,
     slide: SlideItem,
+    existingSlideIds: List<String> = emptyList(),
     isExpanded: Boolean,
     assetsRootDir: File?,
     onToggleExpand: () -> Unit,
@@ -1806,6 +1888,8 @@ private fun SlideAccordionItem(
     val displayTitle = remember(slide.title, slide.content, slide.type) {
         resolveSlideDisplayName(slide)
     }
+    var idDraft by remember(slide.id) { mutableStateOf(slide.id) }
+    var idError by remember(slide.id) { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
@@ -1957,6 +2041,57 @@ private fun SlideAccordionItem(
                         unit = "dtk",
                         onValueChange = { onUpdate(slide.copy(duration = it)) },
                         modifier = Modifier.weight(1f)
+                    )
+                }
+
+                // ID Slide Editor (untuk identifikasi unik saat memilih slide di Group Slide)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    HybridTextInput(
+                        label = "ID Slide (Huruf, angka, _ atau -)",
+                        value = idDraft,
+                        placeholder = "contoh: promo_ramadhan",
+                        onValueChange = {
+                            idDraft = it
+                            idError = null
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (idDraft.trim() != slide.id) {
+                        HybridButton(
+                            label = "Terapkan ID",
+                            isPrimary = true,
+                            onClick = {
+                                val sanitized = idDraft.trim().replace(Regex("[^a-zA-Z0-9_-]"), "_")
+                                when {
+                                    sanitized.isBlank() -> {
+                                        idError = "ID slide tidak boleh kosong."
+                                        idDraft = slide.id
+                                    }
+                                    sanitized != slide.id && sanitized in existingSlideIds -> {
+                                        idError = "ID \"$sanitized\" sudah dipakai slide lain."
+                                    }
+                                    else -> {
+                                        idError = null
+                                        idDraft = sanitized
+                                        if (sanitized != slide.id) {
+                                            onUpdate(slide.copy(id = sanitized))
+                                        }
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
+                if (idError != null) {
+                    Text(
+                        text = idError!!,
+                        color = Color(0xFFF87171),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
 

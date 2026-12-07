@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import id.algaffar.jwstv.BuildConfig
 import id.algaffar.jwstv.R
 import id.algaffar.jwstv.ui.theme.LocalPerformanceMode
 import kotlinx.coroutines.delay
@@ -69,6 +70,7 @@ fun JwsSplashScreen(
     onFinish: () -> Unit,
     onStartExit: () -> Unit = {},
     durationMs: Long = DEFAULT_SPLASH_DURATION_MS,
+    appVersion: String = BuildConfig.VERSION_NAME,
     modifier: Modifier = Modifier
 ) {
     var isVisible by remember { mutableStateOf(true) }
@@ -292,6 +294,19 @@ fun JwsSplashScreen(
                     letterSpacing = 6.sp,
                     textAlign = TextAlign.Center
                 )
+
+                val formattedVersion = "v${appVersion.trim().removePrefix("v").removePrefix("V")}"
+                if (formattedVersion.length > 1) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = formattedVersion,
+                        color = Color(0xFFA7F3D0).copy(alpha = 0.78f),
+                        fontSize = 45.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 4.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
 
             // 4. Bottom-Center Permanent Hardcoded Credit: "by @roesch-alGaffar"

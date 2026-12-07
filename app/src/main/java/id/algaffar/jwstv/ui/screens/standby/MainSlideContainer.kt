@@ -84,6 +84,7 @@ import id.algaffar.jwstv.domain.engine.JwsStateMachine
 import id.algaffar.jwstv.domain.model.AppStateSettings
 import id.algaffar.jwstv.domain.model.BrandSettings
 import id.algaffar.jwstv.domain.model.FloatingOverlayItem
+import id.algaffar.jwstv.domain.model.GroupSlideEntry
 import id.algaffar.jwstv.domain.model.JumatKeuanganRecord
 import id.algaffar.jwstv.domain.model.JumatPetugasRecord
 import id.algaffar.jwstv.domain.model.MasjidQrSettings
@@ -215,20 +216,30 @@ fun StateSlideshowPlayer(
     isLogoMenuOpen: Boolean = false,
     onLogoClick: (() -> Unit)? = null,
     onActiveSlideTypeChanged: ((String?) -> Unit)? = null,
+    entries: List<GroupSlideEntry> = emptyList(),
     modifier: Modifier = Modifier
 ) {
-    val activeSlides = remember(slides) {
-        slides.ifEmpty { SlideItem.defaultSystemSlides() }
+    val activeEntries = remember(entries, slides, stateConfig) {
+        if (entries.isNotEmpty()) {
+            entries
+        } else {
+            slides.ifEmpty { SlideItem.defaultSystemSlides() }.map {
+                GroupSlideEntry(slide = it, ownerGroup = null, effectiveConfig = stateConfig)
+            }
+        }
     }
+    val activeSlides = remember(activeEntries) { activeEntries.map { it.slide } }
     val settings = snapshot.settings
     val isPerformanceMode = LocalPerformanceMode.current
 
-    var slideIdx by remember(stateConfig.stateKey, activeSlides.size) { mutableIntStateOf(0) }
+    var slideIdx by remember(stateConfig.stateKey, activeEntries.size) { mutableIntStateOf(0) }
     var cycleCount by remember(stateConfig.stateKey) { mutableIntStateOf(0) }
     var overlayIdx by remember(stateConfig.stateKey) { mutableIntStateOf(0) }
 
-    val safeSlideIdx = slideIdx.mod(activeSlides.size)
-    val activeSlide = activeSlides[safeSlideIdx]
+    val safeSlideIdx = slideIdx.mod(activeEntries.size)
+    val currentEntry = activeEntries[safeSlideIdx]
+    val activeSlide = currentEntry.slide
+    val currentHudConfig = currentEntry.effectiveConfig
 
     LaunchedEffect(activeSlide.type) {
         onActiveSlideTypeChanged?.invoke(activeSlide.type)
@@ -237,8 +248,8 @@ fun StateSlideshowPlayer(
         onDispose { onActiveSlideTypeChanged?.invoke(null) }
     }
 
-    val activeOverlays = remember(stateConfig.overlayIds, settings.floatingOverlays) {
-        stateConfig.resolveActiveOverlays(settings.floatingOverlays)
+    val activeOverlays = remember(currentHudConfig.overlayIds, settings.floatingOverlays) {
+        currentHudConfig.resolveActiveOverlays(settings.floatingOverlays)
     }
     val totalDurationMs = remember(activeSlides) {
         activeSlides.sumOf { it.duration.coerceIn(4, 120) }.coerceAtLeast(4) * 1000L
@@ -256,7 +267,7 @@ fun StateSlideshowPlayer(
         cycleCount += 1
     }
 
-    LaunchedEffect(turnKey, activeOverlays, totalDurationMs, settings.slideConfig.autoPlay) {
+    LaunchedEffect(turnKey, currentEntry.ownerGroup?.id, activeOverlays, totalDurationMs, settings.slideConfig.autoPlay) {
         overlayIdx = 0
         if (!settings.slideConfig.autoPlay || activeOverlays.size <= 1) return@LaunchedEffect
         val perOverlayMs = (totalDurationMs / activeOverlays.size).coerceAtLeast(1000L)
@@ -292,7 +303,7 @@ fun StateSlideshowPlayer(
 
         if (renderHudOverlay) {
             StateHudOverlay(
-                stateConfig = stateConfig,
+                stateConfig = currentHudConfig,
                 snapshot = snapshot,
                 assetsRootDir = assetsRootDir,
                 currentOverlay = currentOverlay,
@@ -327,9 +338,10 @@ fun MainSlideContainer(
     val stateConfig = remember(settings, targetState) {
         settings.resolveStateSlideshow(targetState, isAreaSlide = true)
     }
-    val stateSlides = remember(settings, targetState) {
-        settings.resolveSlidesForState(targetState, isAreaSlide = true)
+    val stateEntries = remember(settings, targetState) {
+        settings.resolveGroupSlideEntries(targetState, isAreaSlide = true)
     }
+    val stateSlides = remember(stateEntries) { stateEntries.map { it.slide } }
 
     Box(
         modifier = modifier
@@ -342,6 +354,7 @@ fun MainSlideContainer(
         StateSlideshowPlayer(
             stateConfig = stateConfig,
             slides = stateSlides,
+            entries = stateEntries,
             snapshot = snapshot,
             assetsRootDir = assetsRootDir,
             isExpanded = false,

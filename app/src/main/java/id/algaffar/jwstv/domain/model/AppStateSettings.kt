@@ -1029,6 +1029,9 @@ data class SlideshowGroup(
         }
     }
 
+    fun isAreaDisplaySurface(): Boolean =
+        displayArea == SlideshowDisplayArea.SLIDESHOW_BOX.key
+
     fun matchesState(state: SlideshowTargetState): Boolean = state in resolvedTargetStates()
 
     fun resolveActiveOverlays(allOverlays: List<FloatingOverlayItem>): List<FloatingOverlayItem> {
@@ -1230,10 +1233,19 @@ data class StateSlideshowConfig(
     val enabled: Boolean = true,
     val groupId: String? = null,
     val areaGroupId: String? = null,
+    val groupIds: List<String> = emptyList(),
+    val areaGroupIds: List<String> = emptyList(),
     val slideIds: List<String> = emptyList(),
     val overlayIds: List<String> = emptyList(),
     val hudItems: List<HudItemConfig> = emptyList()
 ) {
+    fun resolvedGroupIds(isAreaSlide: Boolean = false): List<String> {
+        val multi = if (isAreaSlide) areaGroupIds else groupIds
+        if (multi.isNotEmpty()) return multi.distinct()
+        val single = if (isAreaSlide) areaGroupId else groupId
+        if (!single.isNullOrBlank()) return listOf(single)
+        return emptyList()
+    }
     fun normalizedHudItems(): List<HudItemConfig> {
         val byType = hudItems.mapNotNull { item ->
             val widget = HudWidgetType.fromKey(item.type) ?: return@mapNotNull null
@@ -1851,6 +1863,16 @@ val DEFAULT_IQOMAH_HADITHS: List<IqomahHadithItem> = listOf(
     )
 )
 
+/**
+ * One playback entry pairing a [SlideItem] with its owning [SlideshowGroup] and that group's
+ * isolated [StateSlideshowConfig] (so HUDs & overlays never leak across groups).
+ */
+data class GroupSlideEntry(
+    val slide: SlideItem,
+    val ownerGroup: SlideshowGroup? = null,
+    val effectiveConfig: StateSlideshowConfig
+)
+
 // ==================== ROOT SETTINGS OBJECT ====================
 
 @Serializable
@@ -1892,8 +1914,8 @@ data class AppStateSettings(
         "Selamat datang — Mohon luruskan dan rapatkan shaf serta nonaktifkan dering HP saat sholat berlangsung.",
         "Mari makmurkan masjid dengan sholat berjamaah tepat waktu dan infaq terbaik."
     ),
-    val overlayVisibleDuration: Int = 45, // legacy field kept for JSON compatibility
-    val overlayHiddenDuration: Int = 10,  // legacy field kept for JSON compatibility
+    val overlayVisibleDuration: Int = 60, // Siklus Tampilan Global: durasi tampil (detik)
+    val overlayHiddenDuration: Int = 30,  // Siklus Tampilan Global: durasi sembunyi (detik), 0 = selalu tampil
     val overlaySpeed: Int = 50,           // legacy field kept for JSON compatibility
     val overlayPosition: String = "bottom", // legacy field kept for JSON compatibility
     val overlaySlideClearSeconds: Int = 5,  // legacy field kept for JSON compatibility
@@ -1973,15 +1995,23 @@ data class AppStateSettings(
         )
     }
 
-    /**
-     * Resolves the [StateSlideshowConfig] for [state], resolving any bound named [SlideshowGroup]
-     * from [slideGroups] and normalizing all HUD widgets (disabling HUD when `!state.supportsHud`).
-     */
-    fun resolveStateSlideshow(
+    private fun normalizeHudItemsForState(
+        cfg: StateSlideshowConfig,
         state: SlideshowTargetState,
-        isAreaSlide: Boolean = false
-    ): StateSlideshowConfig {
-        val base = stateSlideshows[state.key]
+        isAreaSlide: Boolean
+    ): List<HudItemConfig> = cfg.normalizedHudItems().let { items ->
+        when {
+            !state.supportsHud -> items.map { it.copy(visible = false) }
+            isAreaSlide -> items.map { item ->
+                val w = item.widgetType
+                if (w != null && w in HudWidgetType.AREA_HUD_WIDGET_TYPES) item else item.copy(visible = false)
+            }
+            else -> items
+        }
+    }
+
+    private fun baseStateConfig(state: SlideshowTargetState): StateSlideshowConfig =
+        stateSlideshows[state.key]
             ?: if (state == SlideshowTargetState.IDUL_FITRI || state == SlideshowTargetState.IDUL_ADHA) {
                 stateSlideshows[SlideshowTargetState.STANDBY.key]
             } else {
@@ -1989,77 +2019,202 @@ data class AppStateSettings(
             }
             ?: StateSlideshowConfig.defaultForState(state)
 
-        val targetGroupId = if (isAreaSlide) base.areaGroupId else base.groupId
-        val boundGroup = targetGroupId?.let { gid -> slideGroups.firstOrNull { it.id == gid } }
+    /**
+     * Resolves the ordered list of active [SlideshowGroup]s for [state] & [isAreaSlide] without
+     * merging their HUDs together.
+     */
+    fun resolveActiveGroupsForState(
+        state: SlideshowTargetState,
+        isAreaSlide: Boolean = false
+    ): List<SlideshowGroup> {
+        val base = baseStateConfig(state)
+        val explicitGroupIds = base.resolvedGroupIds(isAreaSlide = isAreaSlide)
+        val explicitGroups = explicitGroupIds.mapNotNull { gid -> slideGroups.firstOrNull { it.id == gid } }
+        val surfaceGroups = slideGroups.filter { grp ->
+            grp.enabled && (if (isAreaSlide) grp.isAreaDisplaySurface() else !grp.isAreaDisplaySurface())
+        }
+        val hasCustomLegacySlides = explicitGroups.isEmpty() &&
+            slideGroups == SlideshowGroup.defaultGroups() &&
+            base.slideIds.isNotEmpty() &&
+            base.slideIds != SlideItem.defaultSystemSlides().map { it.id }
 
-        val merged = if (boundGroup != null) {
+        return when {
+            explicitGroups.isNotEmpty() -> explicitGroups
+            hasCustomLegacySlides -> emptyList()
+            else -> surfaceGroups
+        }
+    }
+
+    /**
+     * Builds an isolated [StateSlideshowConfig] for a single [group] so its HUD items and
+     * overlays never leak into other groups.
+     */
+    private fun resolveConfigForSingleGroup(
+        base: StateSlideshowConfig,
+        group: SlideshowGroup,
+        state: SlideshowTargetState,
+        isAreaSlide: Boolean
+    ): StateSlideshowConfig {
+        val rawCfg = base.copy(
+            stateKey = state.key,
+            groupId = if (isAreaSlide) base.groupId else group.id,
+            areaGroupId = if (isAreaSlide) group.id else base.areaGroupId,
+            groupIds = if (isAreaSlide) base.groupIds else listOf(group.id),
+            areaGroupIds = if (isAreaSlide) listOf(group.id) else base.areaGroupIds,
+            slideIds = group.resolvedSlideIds(),
+            overlayIds = group.overlayIds,
+            hudItems = if (group.hudItems.isNotEmpty()) group.hudItems else base.hudItems
+        )
+        return rawCfg.copy(
+            hudItems = normalizeHudItemsForState(rawCfg, state, isAreaSlide)
+        )
+    }
+
+    /**
+     * Resolves the [StateSlideshowConfig] for [state] (for metadata, slide list summary, and
+     * single-group bindings). Multi-group rendering uses [resolveGroupSlideEntries] so each group
+     * keeps its own HUD strictly isolated.
+     */
+    fun resolveStateSlideshow(
+        state: SlideshowTargetState,
+        isAreaSlide: Boolean = false
+    ): StateSlideshowConfig {
+        val base = baseStateConfig(state)
+        val explicitGroupIds = base.resolvedGroupIds(isAreaSlide = isAreaSlide)
+        val explicitGroups = explicitGroupIds.mapNotNull { gid -> slideGroups.firstOrNull { it.id == gid } }
+        val activeGroups = resolveActiveGroupsForState(state, isAreaSlide = isAreaSlide)
+
+        val representativeHud = when {
+            activeGroups.isEmpty() -> base.hudItems
+            else -> activeGroups.first().hudItems.ifEmpty { base.hudItems }
+        }
+
+        val resolved = if (activeGroups.isNotEmpty()) {
             base.copy(
                 stateKey = state.key,
-                groupId = if (isAreaSlide) base.groupId else boundGroup.id,
-                areaGroupId = if (isAreaSlide) boundGroup.id else base.areaGroupId,
-                slideIds = boundGroup.resolvedSlideIds(),
-                overlayIds = boundGroup.overlayIds,
-                hudItems = if (boundGroup.hudItems.isNotEmpty()) boundGroup.hudItems else base.hudItems
+                groupId = if (isAreaSlide) base.groupId else explicitGroups.firstOrNull()?.id,
+                areaGroupId = if (isAreaSlide) explicitGroups.firstOrNull()?.id else base.areaGroupId,
+                groupIds = if (isAreaSlide) base.groupIds else explicitGroups.map { it.id },
+                areaGroupIds = if (isAreaSlide) explicitGroups.map { it.id } else base.areaGroupIds,
+                slideIds = activeGroups.flatMap { it.resolvedSlideIds() }.distinct(),
+                overlayIds = activeGroups.first().overlayIds,
+                hudItems = representativeHud
             )
         } else {
             base.copy(stateKey = state.key)
         }
 
-        val normalizedHuds = merged.normalizedHudItems().let { items ->
-            when {
-                !state.supportsHud -> items.map { it.copy(visible = false) }
-                isAreaSlide -> items.map { item ->
-                    val w = item.widgetType
-                    if (w != null && w in HudWidgetType.AREA_HUD_WIDGET_TYPES) item else item.copy(visible = false)
-                }
-                else -> items
-            }
-        }
-
-        return merged.copy(
+        return resolved.copy(
             stateKey = state.key,
-            hudItems = normalizedHuds
+            hudItems = normalizeHudItemsForState(resolved, state, isAreaSlide)
         )
     }
 
     /**
-     * Binds (or clears when [selectedGroupId] is null) a named [SlideshowGroup] from [slideGroups]
-     * to [stateKey] in [stateSlideshows] for either Area Slide (`isAreaSlide = true`) or Fullscreen (`false`).
+     * Resolves the per-group playback playlist for [state] & [isAreaSlide].
+     * Each returned [GroupSlideEntry] carries its own owning [SlideshowGroup] and isolated
+     * [StateSlideshowConfig], ensuring HUD items enabled in one group never show on another group.
      */
-    fun assignGroupToState(
+    fun resolveGroupSlideEntries(
+        state: SlideshowTargetState,
+        allowEmptyWhenDisabled: Boolean = false,
+        isAreaSlide: Boolean = false
+    ): List<GroupSlideEntry> {
+        val base = baseStateConfig(state)
+        if (allowEmptyWhenDisabled && !base.enabled) return emptyList()
+
+        val activeGroups = resolveActiveGroupsForState(state, isAreaSlide = isAreaSlide)
+        if (activeGroups.isNotEmpty()) {
+            val entries = activeGroups.flatMap { grp ->
+                val grpCfg = resolveConfigForSingleGroup(base, grp, state, isAreaSlide)
+                grpCfg.activeSlidesFor(this).map { slide ->
+                    GroupSlideEntry(
+                        slide = slide,
+                        ownerGroup = grp,
+                        effectiveConfig = grpCfg
+                    )
+                }
+            }
+            if (entries.isNotEmpty()) return entries
+
+            val allEmpty = activeGroups.all { it.resolvedSlideIds().isEmpty() }
+            if (allowEmptyWhenDisabled && allEmpty) return emptyList()
+            val fallbackOwner = activeGroups.first()
+            val fallbackCfg = resolveConfigForSingleGroup(base, fallbackOwner, state, isAreaSlide)
+            return SlideItem.defaultSystemSlides().map { slide ->
+                GroupSlideEntry(
+                    slide = slide,
+                    ownerGroup = fallbackOwner,
+                    effectiveConfig = fallbackCfg
+                )
+            }
+        }
+
+        val singleCfg = resolveStateSlideshow(state, isAreaSlide = isAreaSlide)
+        val active = singleCfg.activeSlidesFor(this)
+        val finalSlides = if (active.isNotEmpty()) {
+            active
+        } else if (allowEmptyWhenDisabled && singleCfg.slideIds.isEmpty()) {
+            emptyList()
+        } else {
+            SlideItem.defaultSystemSlides()
+        }
+        return finalSlides.map { slide ->
+            GroupSlideEntry(
+                slide = slide,
+                ownerGroup = null,
+                effectiveConfig = singleCfg
+            )
+        }
+    }
+
+    /**
+     * Binds multiple named [SlideshowGroup]s from [slideGroups] to [stateKey] in [stateSlideshows]
+     * for either Area Slide (`isAreaSlide = true`) or Fullscreen (`false`).
+     * Empty [selectedGroupIds] sets Default mode (all enabled groups on that surface).
+     */
+    fun assignGroupsToState(
         stateKey: String,
-        selectedGroupId: String?,
+        selectedGroupIds: List<String>,
         isAreaSlide: Boolean = false
     ): AppStateSettings {
         val target = SlideshowTargetState.fromKey(stateKey)
         val existingState = stateSlideshows[stateKey]
             ?: (target?.let { StateSlideshowConfig.defaultForState(it) } ?: StateSlideshowConfig(stateKey = stateKey))
         val updatedStates = stateSlideshows.toMutableMap()
-        val chosenGroup = selectedGroupId?.let { gid -> slideGroups.firstOrNull { it.id == gid } }
+        val chosenGroups = selectedGroupIds.distinct().mapNotNull { gid ->
+            slideGroups.firstOrNull { it.id == gid }
+        }
+        val chosenIds = chosenGroups.map { it.id }
         updatedStates[stateKey] = if (isAreaSlide) {
             existingState.copy(
                 stateKey = stateKey,
-                areaGroupId = chosenGroup?.id
+                areaGroupId = chosenIds.firstOrNull(),
+                areaGroupIds = chosenIds
             )
-        } else if (chosenGroup != null) {
+        } else if (chosenGroups.isNotEmpty()) {
+            val firstWithHud = chosenGroups.firstOrNull { it.hudItems.isNotEmpty() }
             existingState.copy(
                 stateKey = stateKey,
-                groupId = chosenGroup.id,
-                slideIds = chosenGroup.resolvedSlideIds(),
-                overlayIds = chosenGroup.overlayIds,
-                hudItems = if (chosenGroup.hudItems.isNotEmpty()) chosenGroup.hudItems else existingState.hudItems
+                groupId = chosenIds.first(),
+                groupIds = chosenIds,
+                slideIds = chosenGroups.flatMap { it.resolvedSlideIds() }.distinct(),
+                overlayIds = chosenGroups.first().overlayIds,
+                hudItems = firstWithHud?.hudItems ?: existingState.hudItems
             )
         } else {
             existingState.copy(
                 stateKey = stateKey,
-                groupId = null
+                groupId = null,
+                groupIds = emptyList()
             )
         }
 
         val runtimeTargetKey = if (isAreaSlide) "${stateKey}_area" else stateKey
+        val chosenIdSet = chosenIds.toSet()
         val updatedGroups = slideGroups.map { grp ->
             val withoutState = grp.targetStates.filterNot { it == runtimeTargetKey || (!isAreaSlide && it == stateKey) }
-            if (chosenGroup != null && grp.id == chosenGroup.id) {
+            if (grp.id in chosenIdSet) {
                 grp.copy(enabled = true, targetStates = withoutState + runtimeTargetKey)
             } else {
                 grp.copy(targetStates = withoutState)
@@ -2067,6 +2222,20 @@ data class AppStateSettings(
         }
         return copy(stateSlideshows = updatedStates, slideGroups = updatedGroups)
     }
+
+    /**
+     * Binds (or clears when [selectedGroupId] is null) a single named [SlideshowGroup] from [slideGroups]
+     * to [stateKey] in [stateSlideshows] for either Area Slide (`isAreaSlide = true`) or Fullscreen (`false`).
+     */
+    fun assignGroupToState(
+        stateKey: String,
+        selectedGroupId: String?,
+        isAreaSlide: Boolean = false
+    ): AppStateSettings = assignGroupsToState(
+        stateKey = stateKey,
+        selectedGroupIds = listOfNotNull(selectedGroupId),
+        isAreaSlide = isAreaSlide
+    )
 
     /**
      * Resolves the active [SlideItem] list for [state] from the Slide Library.
@@ -2077,13 +2246,12 @@ data class AppStateSettings(
         state: SlideshowTargetState,
         allowEmptyWhenDisabled: Boolean = false,
         isAreaSlide: Boolean = false
-    ): List<SlideItem> {
-        val cfg = resolveStateSlideshow(state, isAreaSlide = isAreaSlide)
-        if (allowEmptyWhenDisabled && !cfg.enabled) return emptyList()
-        val active = cfg.activeSlidesFor(this)
-        if (active.isNotEmpty()) return active
-        return if (allowEmptyWhenDisabled && cfg.slideIds.isEmpty()) emptyList() else SlideItem.defaultSystemSlides()
-    }
+    ): List<SlideItem> =
+        resolveGroupSlideEntries(
+            state = state,
+            allowEmptyWhenDisabled = allowEmptyWhenDisabled,
+            isAreaSlide = isAreaSlide
+        ).map { it.slide }
 
     /**
      * Synchronizes [updatedLibrary] and [updatedStates] (plus legacy [slideGroups]) so every state

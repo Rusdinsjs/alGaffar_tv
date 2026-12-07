@@ -148,9 +148,10 @@ fun TartilTarhimFullscreen(
     val stateConfig = remember(settings, targetState) {
         settings.resolveStateSlideshow(targetState)
     }
-    val stateSlides = remember(settings, targetState) {
-        settings.resolveSlidesForState(targetState)
+    val stateEntries = remember(settings, targetState) {
+        settings.resolveGroupSlideEntries(targetState)
     }
+    val stateSlides = remember(stateEntries) { stateEntries.map { it.slide } }
     val hudPlan = remember(stateConfig, isTarhim) {
         resolveHudLayoutPlan(
             stateConfig = stateConfig,
@@ -167,6 +168,7 @@ fun TartilTarhimFullscreen(
         StateSlideshowPlayer(
             stateConfig = stateConfig,
             slides = stateSlides,
+            entries = stateEntries,
             snapshot = snapshot,
             assetsRootDir = assetsRootDir,
             isExpanded = true,
@@ -1569,9 +1571,9 @@ fun IqomahFullscreen(
                 )
                 Text(
                     text = "MENUNGGU",
-                    color = theme.accentStart.copy(alpha = 0.85f),
+                    color = theme.accentStart.copy(alpha = 0.92f),
                     fontSize = 46.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Black,
                     letterSpacing = 18.sp,
                     style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
                 )
@@ -1590,32 +1592,66 @@ fun IqomahFullscreen(
                 horizontalArrangement = Arrangement.spacedBy(24.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "IQOMAH",
-                    color = Color.White,
-                    fontSize = 128.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = (-3).sp,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.tightTextBounds(128.sp),
-                    style = TextStyle(
-                        platformStyle = PlatformTextStyle(includeFontPadding = false)
-                    )
-                )
-                Text(
-                    text = prayerLabel.uppercase(),
-                    modifier = Modifier.tightTextBounds(128.sp),
-                    style = TextStyle(
-                        brush = Brush.horizontalGradient(listOf(theme.accentStart, theme.accentEnd)),
+                Box(modifier = Modifier.tightTextBounds(128.sp)) {
+                    Text(
+                        text = "IQOMAH",
+                        color = Color.White,
                         fontSize = 128.sp,
                         fontWeight = FontWeight.Black,
                         letterSpacing = (-3).sp,
-                        platformStyle = PlatformTextStyle(includeFontPadding = false)
-                    ),
-                    maxLines = 1,
-                    softWrap = false
-                )
+                        maxLines = 1,
+                        softWrap = false,
+                        style = TextStyle(
+                            drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(
+                                width = 4f,
+                                join = androidx.compose.ui.graphics.StrokeJoin.Round
+                            ),
+                            platformStyle = PlatformTextStyle(includeFontPadding = false)
+                        )
+                    )
+                    Text(
+                        text = "IQOMAH",
+                        color = Color.White,
+                        fontSize = 128.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = (-3).sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = TextStyle(
+                            platformStyle = PlatformTextStyle(includeFontPadding = false)
+                        )
+                    )
+                }
+                Box(modifier = Modifier.tightTextBounds(128.sp)) {
+                    Text(
+                        text = prayerLabel.uppercase(),
+                        style = TextStyle(
+                            brush = Brush.horizontalGradient(listOf(theme.accentStart, theme.accentEnd)),
+                            fontSize = 128.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = (-3).sp,
+                            drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(
+                                width = 4f,
+                                join = androidx.compose.ui.graphics.StrokeJoin.Round
+                            ),
+                            platformStyle = PlatformTextStyle(includeFontPadding = false)
+                        ),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = prayerLabel.uppercase(),
+                        style = TextStyle(
+                            brush = Brush.horizontalGradient(listOf(theme.accentStart, theme.accentEnd)),
+                            fontSize = 128.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = (-3).sp,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false)
+                        ),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(22.dp))
@@ -1708,18 +1744,19 @@ fun IqomahFullscreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(30.dp))
-                            .background(Color.White.copy(alpha = 0.06f))
-                            .border(1.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(30.dp))
+                            .background(Color.Black.copy(alpha = 0.40f))
+                            .border(1.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(30.dp))
                             .padding(horizontal = 48.dp, vertical = 22.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
                             text = item.translation,
-                            color = Color.White.copy(alpha = 0.92f),
-                            fontSize = 38.sp,
-                            lineHeight = 50.sp,
-                            fontWeight = FontWeight.Medium,
+                            color = Color.White,
+                            fontSize = 40.sp,
+                            lineHeight = 54.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontStyle = FontStyle.Italic,
                             textAlign = TextAlign.Center,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis

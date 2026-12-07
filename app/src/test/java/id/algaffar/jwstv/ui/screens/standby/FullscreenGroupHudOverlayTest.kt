@@ -276,4 +276,193 @@ class FullscreenGroupHudOverlayTest {
             bound.resolveSlidesForState(SlideshowTargetState.STANDBY, isAreaSlide = false).map { it.id }
         )
     }
+
+    @Test
+    fun `default mode merges all enabled groups on matching surface and excludes ungrouped slides`() {
+        val slideA1 = SlideItem(id = "s_a1", title = "Area 1", type = "text", enabled = true)
+        val slideA2 = SlideItem(id = "s_a2", title = "Area 2", type = "text", enabled = true)
+        val slideFs = SlideItem(id = "s_fs", title = "Fullscreen 1", type = "text", enabled = true)
+        val ungroupedSlide = SlideItem(id = "s_loose", title = "Tanpa Group", type = "text", enabled = true)
+
+        val areaGroup1 = SlideshowGroup(
+            id = "grp_a1",
+            name = "Group Area 1",
+            enabled = true,
+            slideIds = listOf(slideA1.id),
+            displayArea = id.algaffar.jwstv.domain.model.SlideshowDisplayArea.SLIDESHOW_BOX.key
+        )
+        val areaGroup2 = SlideshowGroup(
+            id = "grp_a2",
+            name = "Group Area 2",
+            enabled = true,
+            slideIds = listOf(slideA2.id),
+            displayArea = id.algaffar.jwstv.domain.model.SlideshowDisplayArea.SLIDESHOW_BOX.key
+        )
+        val fsGroup1 = SlideshowGroup(
+            id = "grp_fs1",
+            name = "Group FS 1",
+            enabled = true,
+            slideIds = listOf(slideFs.id),
+            displayArea = id.algaffar.jwstv.domain.model.SlideshowDisplayArea.FULLSCREEN.key
+        )
+
+        val settings = AppStateSettings(
+            slides = listOf(slideA1, slideA2, slideFs, ungroupedSlide),
+            slideGroups = listOf(areaGroup1, areaGroup2, fsGroup1)
+        )
+
+        // Default on Area Slide merges all Area groups and excludes ungrouped & Fullscreen slides
+        assertEquals(
+            listOf(slideA1.id, slideA2.id),
+            settings.resolveSlidesForState(SlideshowTargetState.STANDBY, isAreaSlide = true).map { it.id }
+        )
+        // Default on Fullscreen merges all Fullscreen groups and excludes ungrouped & Area slides
+        assertEquals(
+            listOf(slideFs.id),
+            settings.resolveSlidesForState(SlideshowTargetState.STANDBY, isAreaSlide = false).map { it.id }
+        )
+    }
+
+    @Test
+    fun `assignGroupsToState supports multi-select groups and resets to Default when empty`() {
+        val s1 = SlideItem(id = "s1", title = "S1", type = "text", enabled = true)
+        val s2 = SlideItem(id = "s2", title = "S2", type = "text", enabled = true)
+        val s3 = SlideItem(id = "s3", title = "S3", type = "text", enabled = true)
+        val g1 = SlideshowGroup(
+            id = "g1",
+            name = "G1",
+            enabled = true,
+            slideIds = listOf(s1.id),
+            displayArea = id.algaffar.jwstv.domain.model.SlideshowDisplayArea.FULLSCREEN.key
+        )
+        val g2 = SlideshowGroup(
+            id = "g2",
+            name = "G2",
+            enabled = true,
+            slideIds = listOf(s2.id),
+            displayArea = id.algaffar.jwstv.domain.model.SlideshowDisplayArea.FULLSCREEN.key
+        )
+        val g3 = SlideshowGroup(
+            id = "g3",
+            name = "G3",
+            enabled = true,
+            slideIds = listOf(s3.id),
+            displayArea = id.algaffar.jwstv.domain.model.SlideshowDisplayArea.FULLSCREEN.key
+        )
+        val base = AppStateSettings(
+            slides = listOf(s1, s2, s3),
+            slideGroups = listOf(g1, g2, g3)
+        )
+
+        // Select 2 of 3 groups
+        val twoSelected = base.assignGroupsToState(
+            SlideshowTargetState.WAKTU_JUMAT.key,
+            listOf(g1.id, g3.id)
+        )
+        val resolvedTwo = twoSelected.resolveStateSlideshow(SlideshowTargetState.WAKTU_JUMAT)
+        assertEquals(listOf(g1.id, g3.id), resolvedTwo.resolvedGroupIds())
+        assertEquals(listOf(s1.id, s3.id), resolvedTwo.slideIds)
+
+        // Reset to Default (empty selection) -> merges all 3 enabled Fullscreen groups
+        val backToDefault = twoSelected.assignGroupsToState(
+            SlideshowTargetState.WAKTU_JUMAT.key,
+            emptyList()
+        )
+        val resolvedDefault = backToDefault.resolveStateSlideshow(SlideshowTargetState.WAKTU_JUMAT)
+        assertTrue(resolvedDefault.resolvedGroupIds().isEmpty())
+        assertEquals(listOf(s1.id, s2.id, s3.id), resolvedDefault.slideIds)
+    }
+
+    @Test
+    fun `resolveGroupSlideEntries isolates HUD and overlays per group in Default and multi-select modes`() {
+        val s1 = SlideItem(id = "s1", title = "Slide Group A", type = "text", enabled = true)
+        val s2 = SlideItem(id = "s2", title = "Slide Group B", type = "text", enabled = true)
+
+        val hudA = HudWidgetType.entries.map { w ->
+            HudItemConfig(
+                type = w.key,
+                visible = (w == HudWidgetType.BRAND),
+                position = w.defaultPosition,
+                priority = w.defaultPriority
+            )
+        }
+        val hudB = HudWidgetType.entries.map { w ->
+            HudItemConfig(
+                type = w.key,
+                visible = (w == HudWidgetType.CARD_NEXT_PRAYER),
+                position = w.defaultPosition,
+                priority = w.defaultPriority
+            )
+        }
+
+        val grpA = SlideshowGroup(
+            id = "grp_a",
+            name = "Group A",
+            enabled = true,
+            slideIds = listOf(s1.id),
+            displayArea = id.algaffar.jwstv.domain.model.SlideshowDisplayArea.FULLSCREEN.key,
+            overlayIds = listOf("ov_a"),
+            hudItems = hudA
+        )
+        val grpB = SlideshowGroup(
+            id = "grp_b",
+            name = "Group B",
+            enabled = true,
+            slideIds = listOf(s2.id),
+            displayArea = id.algaffar.jwstv.domain.model.SlideshowDisplayArea.FULLSCREEN.key,
+            overlayIds = listOf("ov_b"),
+            hudItems = hudB
+        )
+
+        val defaultSettings = AppStateSettings(
+            slides = listOf(s1, s2),
+            slideGroups = listOf(grpA, grpB)
+        )
+
+        // 1. Default mode: both groups play, each strictly keeping ONLY its own HUD and overlays
+        val defaultEntries = defaultSettings.resolveGroupSlideEntries(SlideshowTargetState.STANDBY)
+        assertEquals(listOf("s1" to "grp_a", "s2" to "grp_b"), defaultEntries.map { it.slide.id to it.ownerGroup?.id })
+        assertTrue(defaultEntries[0].effectiveConfig.hudConfigFor(HudWidgetType.BRAND).visible)
+        assertFalse(defaultEntries[0].effectiveConfig.hudConfigFor(HudWidgetType.CARD_NEXT_PRAYER).visible)
+        assertEquals(listOf("ov_a"), defaultEntries[0].effectiveConfig.overlayIds)
+
+        assertFalse(defaultEntries[1].effectiveConfig.hudConfigFor(HudWidgetType.BRAND).visible)
+        assertTrue(defaultEntries[1].effectiveConfig.hudConfigFor(HudWidgetType.CARD_NEXT_PRAYER).visible)
+        assertEquals(listOf("ov_b"), defaultEntries[1].effectiveConfig.overlayIds)
+
+        // 2. Multi-checklist mode: selecting both groups also preserves strict per-group HUD isolation
+        val multiSettings = defaultSettings.assignGroupsToState(
+            SlideshowTargetState.WAKTU_JUMAT.key,
+            listOf(grpA.id, grpB.id)
+        )
+        val multiEntries = multiSettings.resolveGroupSlideEntries(SlideshowTargetState.WAKTU_JUMAT)
+        assertEquals(listOf("s1" to "grp_a", "s2" to "grp_b"), multiEntries.map { it.slide.id to it.ownerGroup?.id })
+        assertTrue(multiEntries[0].effectiveConfig.hudConfigFor(HudWidgetType.BRAND).visible)
+        assertFalse(multiEntries[0].effectiveConfig.hudConfigFor(HudWidgetType.CARD_NEXT_PRAYER).visible)
+        assertFalse(multiEntries[1].effectiveConfig.hudConfigFor(HudWidgetType.BRAND).visible)
+        assertTrue(multiEntries[1].effectiveConfig.hudConfigFor(HudWidgetType.CARD_NEXT_PRAYER).visible)
+    }
+
+    @Test
+    fun `near adzan forces next prayer into bottom-right and hides other bottom-right HUD widgets`() {
+        val stateCfg = StateSlideshowConfig(
+            stateKey = SlideshowTargetState.WAKTU_JUMAT.key,
+            hudItems = listOf(
+                HudItemConfig(type = HudWidgetType.BRAND.key, visible = true, position = SlideshowGroup.POS_TOP_LEFT, priority = 1),
+                HudItemConfig(type = HudWidgetType.QR_INFAQ.key, visible = true, position = SlideshowGroup.POS_BOTTOM_RIGHT, priority = 1),
+                HudItemConfig(type = HudWidgetType.LIST_OVERLAY.key, visible = true, position = SlideshowGroup.POS_BOTTOM_RIGHT, priority = 2),
+                HudItemConfig(type = HudWidgetType.CARD_NEXT_PRAYER.key, visible = false, position = SlideshowGroup.POS_TOP_RIGHT, priority = 3)
+            )
+        )
+
+        val plan = resolveHudLayoutPlan(
+            stateConfig = stateCfg,
+            forceShowNextPrayer = true,
+            isTartilOrTarhim = false
+        )
+
+        assertEquals(listOf(HudWidgetType.BRAND), plan.topLeft.map { it.widget })
+        assertTrue(plan.topRight.isEmpty())
+        assertEquals(listOf(HudWidgetType.CARD_NEXT_PRAYER), plan.bottomRight.map { it.widget })
+    }
 }

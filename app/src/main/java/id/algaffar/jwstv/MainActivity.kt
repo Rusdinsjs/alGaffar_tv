@@ -1195,17 +1195,15 @@ private fun QuickDebugModalOverlay(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth(0.88f)
-                .widthIn(max = 1440.dp)
+                .fillMaxSize(0.90f)
                 .clip(RoundedCornerShape(24.dp))
                 .background(palette.bgPrimary)
                 .border(2.dp, palette.accent, RoundedCornerShape(24.dp))
                 .pointerInput(Unit) { detectTapGestures { } }
                 .focusProperties { exit = { FocusRequester.Cancel } }
                 .focusGroup()
-                .verticalScroll(rememberScrollState())
-                .padding(32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1223,7 +1221,9 @@ private fun QuickDebugModalOverlay(
                         text = "Tema: $currentThemeName  •  Layout: $currentLayoutName  •  Jam: $currentClockStyle",
                         color = palette.accent,
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -1259,17 +1259,24 @@ private fun QuickDebugModalOverlay(
                     .background(palette.border.copy(alpha = 0.6f))
             )
 
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
             ) {
-                AppState.entries.forEach { state ->
-                    HybridActionChip(
-                        label = "${state.serialName} (${state.displayLabel})",
-                        isActive = activeState == state,
-                        onClick = { onSimulateState(state) }
-                    )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    AppState.entries.forEach { state ->
+                        HybridActionChip(
+                            label = "${state.serialName} (${state.displayLabel})",
+                            isActive = activeState == state,
+                            onClick = { onSimulateState(state) }
+                        )
+                    }
                 }
             }
         }

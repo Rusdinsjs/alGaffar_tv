@@ -409,12 +409,35 @@ fun resolveHudLayoutPlan(
     val showCarousel = carouselItem != null
     val carouselAtTop = carouselItem != null && carouselItem.normalizedPosition.startsWith("top")
 
+    val forceBottomRightNextPrayer =
+        forceShowNextPrayer &&
+            !isTartilOrTarhim &&
+            HudWidgetType.CARD_NEXT_PRAYER in availableWidgets
+
     val cornerItems = visibleItems
+        .asSequence()
         .filter { it.widgetType != HudWidgetType.CAROUSEL_PRAYER_HORIZONTAL }
+        .map { item ->
+            if (forceBottomRightNextPrayer && item.widgetType == HudWidgetType.CARD_NEXT_PRAYER) {
+                item.copy(
+                    visible = true,
+                    position = SlideshowGroup.POS_BOTTOM_RIGHT,
+                    priority = 1
+                )
+            } else {
+                item
+            }
+        }
+        .filter { item ->
+            !(forceBottomRightNextPrayer &&
+                item.widgetType != HudWidgetType.CARD_NEXT_PRAYER &&
+                item.normalizedPosition == SlideshowGroup.POS_BOTTOM_RIGHT)
+        }
         .sortedWith(
             compareBy<HudItemConfig> { it.normalizedPriority }
                 .thenBy { it.widgetType?.ordinal ?: Int.MAX_VALUE }
         )
+        .toList()
 
     fun buildCornerList(cornerKey: String): List<ResolvedHudCornerEntry> {
         val matching = cornerItems.filter { it.normalizedPosition == cornerKey }
@@ -831,7 +854,9 @@ fun BoxScope.StateHudOverlay(
                     StaticFloatingOverlayBanner(
                         overlay = currentOverlay,
                         position = entry.config.normalizedPosition,
-                        isFullscreen = !isCompactContainer
+                        isFullscreen = !isCompactContainer,
+                        visibleSeconds = settings.overlayVisibleDuration,
+                        hiddenSeconds = settings.overlayHiddenDuration
                     )
                 }
             }

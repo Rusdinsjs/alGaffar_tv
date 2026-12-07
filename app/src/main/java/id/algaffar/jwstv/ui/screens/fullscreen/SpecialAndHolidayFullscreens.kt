@@ -101,6 +101,13 @@ import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.roundToInt
 
+private fun isNearAdzanForFullscreen(snapshot: JwsRuntimeSnapshot): Boolean {
+    val standbyCfg = snapshot.settings.standbySlideshow
+    if (!standbyCfg.showNextPrayerCard) return false
+    val thresholdSeconds = standbyCfg.nextPrayerThresholdMinutes.coerceIn(5, 120) * 60L
+    return snapshot.schedule.secondsToNextPrayer in 1L..thresholdSeconds
+}
+
 /**
  * 1. WAKTU JUM'AT FULLSCREEN (`WaktuJumatContent.tsx`)
  * Rotates Petugas Jum'at, Keuangan Jum'at, and Friday announcements before Khutbah starts.
@@ -150,19 +157,22 @@ fun WaktuJumatFullscreen(
     val jumatStateCfg = remember(snapshot.settings) {
         snapshot.settings.resolveStateSlideshow(SlideshowTargetState.WAKTU_JUMAT)
     }
-    val jumatSlides = remember(snapshot.settings) {
-        snapshot.settings.resolveSlidesForState(SlideshowTargetState.WAKTU_JUMAT, allowEmptyWhenDisabled = true)
+    val jumatEntries = remember(snapshot.settings) {
+        snapshot.settings.resolveGroupSlideEntries(SlideshowTargetState.WAKTU_JUMAT, allowEmptyWhenDisabled = true)
     }
+    val jumatSlides = remember(jumatEntries) { jumatEntries.map { it.slide } }
 
     if (jumatStateCfg.enabled && jumatSlides.isNotEmpty()) {
         StateSlideshowPlayer(
             stateConfig = jumatStateCfg,
             slides = jumatSlides,
+            entries = jumatEntries,
             snapshot = snapshot,
             assetsRootDir = assetsRootDir,
             isExpanded = true,
             wrapSystemSlideWithHeader = false,
             renderHudOverlay = true,
+            forceShowNextPrayer = isNearAdzanForFullscreen(snapshot),
             isLogoMenuOpen = isLogoMenuOpen,
             onLogoClick = onLogoClick,
             modifier = modifier.fillMaxSize()
@@ -302,19 +312,22 @@ fun TarawihFullscreen(
     val ramadhanStateCfg = remember(snapshot.settings) {
         snapshot.settings.resolveStateSlideshow(SlideshowTargetState.TARAWIH)
     }
-    val ramadhanSlides = remember(snapshot.settings) {
-        snapshot.settings.resolveSlidesForState(SlideshowTargetState.TARAWIH, allowEmptyWhenDisabled = true)
+    val ramadhanEntries = remember(snapshot.settings) {
+        snapshot.settings.resolveGroupSlideEntries(SlideshowTargetState.TARAWIH, allowEmptyWhenDisabled = true)
     }
+    val ramadhanSlides = remember(ramadhanEntries) { ramadhanEntries.map { it.slide } }
 
     if (ramadhanStateCfg.enabled && ramadhanSlides.isNotEmpty()) {
         StateSlideshowPlayer(
             stateConfig = ramadhanStateCfg,
             slides = ramadhanSlides,
+            entries = ramadhanEntries,
             snapshot = snapshot,
             assetsRootDir = assetsRootDir,
             isExpanded = true,
             wrapSystemSlideWithHeader = false,
             renderHudOverlay = true,
+            forceShowNextPrayer = isNearAdzanForFullscreen(snapshot),
             isLogoMenuOpen = isLogoMenuOpen,
             onLogoClick = onLogoClick,
             modifier = modifier.fillMaxSize()
@@ -961,19 +974,22 @@ fun HolidayAndQurbanFullscreen(
     val holidayStateCfg = remember(settings, holidayTargetState) {
         holidayTargetState?.let { settings.resolveStateSlideshow(it) }
     }
-    val holidaySlides = remember(settings, holidayTargetState) {
-        holidayTargetState?.let { settings.resolveSlidesForState(it, allowEmptyWhenDisabled = true) }.orEmpty()
+    val holidayEntries = remember(settings, holidayTargetState) {
+        holidayTargetState?.let { settings.resolveGroupSlideEntries(it, allowEmptyWhenDisabled = true) }.orEmpty()
     }
+    val holidaySlides = remember(holidayEntries) { holidayEntries.map { it.slide } }
 
     if (holidayStateCfg != null && holidayStateCfg.enabled && holidaySlides.isNotEmpty()) {
         StateSlideshowPlayer(
             stateConfig = holidayStateCfg,
             slides = holidaySlides,
+            entries = holidayEntries,
             snapshot = snapshot,
             assetsRootDir = assetsRootDir,
             isExpanded = true,
             wrapSystemSlideWithHeader = false,
             renderHudOverlay = true,
+            forceShowNextPrayer = isNearAdzanForFullscreen(snapshot),
             isLogoMenuOpen = isLogoMenuOpen,
             onLogoClick = onLogoClick,
             modifier = modifier.fillMaxSize()
@@ -1452,17 +1468,17 @@ fun StandbySlideshowFullscreen(
     val stateConfig = remember(snapshot.settings) {
         snapshot.settings.resolveStateSlideshow(SlideshowTargetState.STANDBY)
     }
-    val stateSlides = remember(snapshot.settings) {
-        snapshot.settings.resolveSlidesForState(SlideshowTargetState.STANDBY)
+    val stateEntries = remember(snapshot.settings) {
+        snapshot.settings.resolveGroupSlideEntries(SlideshowTargetState.STANDBY)
     }
-    val standbyCfg = snapshot.settings.standbySlideshow
-    val forceNearAdzanNextPrayer = standbyCfg.showNextPrayerCard &&
-        snapshot.schedule.secondsToNextPrayer in 1L..(standbyCfg.nextPrayerThresholdMinutes.coerceIn(5, 120) * 60L)
+    val stateSlides = remember(stateEntries) { stateEntries.map { it.slide } }
+    val forceNearAdzanNextPrayer = isNearAdzanForFullscreen(snapshot)
 
     Box(modifier = modifier.fillMaxSize()) {
         StateSlideshowPlayer(
             stateConfig = stateConfig,
             slides = stateSlides,
+            entries = stateEntries,
             snapshot = snapshot,
             assetsRootDir = assetsRootDir,
             isExpanded = true,

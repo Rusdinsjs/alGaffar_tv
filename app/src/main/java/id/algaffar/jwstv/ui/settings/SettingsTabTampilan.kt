@@ -524,6 +524,34 @@ fun OverlayTextSettingsTab(
                 }
             }
         }
+
+        HybridSectionCard(
+            title = "Siklus Tampilan Global",
+            subtitle = "Mengatur durasi tampil & sembunyi overlay"
+        ) {
+            HybridSliderRow(
+                label = "Durasi Tampil (detik)",
+                value = settings.overlayVisibleDuration,
+                min = 5,
+                max = 300,
+                step = 5,
+                unit = "s",
+                onValueChange = { v -> actions.onUpdateSettings { it.copy(overlayVisibleDuration = v) } }
+            )
+            HybridSliderRow(
+                label = "Durasi Sembunyi (detik)",
+                value = settings.overlayHiddenDuration,
+                min = 0,
+                max = 300,
+                step = 5,
+                unit = "s",
+                onValueChange = { v -> actions.onUpdateSettings { it.copy(overlayHiddenDuration = v) } }
+            )
+            HybridInfoBanner(
+                text = "Overlay akan muncul selama ${settings.overlayVisibleDuration} detik, kemudian menghilang selama ${settings.overlayHiddenDuration} detik untuk menjaga tampilan layar tetap bersih. Set durasi sembunyi ke 0 detik jika ingin selalu tampil.",
+                accentColor = Color(0xFF38BDF8)
+            )
+        }
     }
 }
 
@@ -939,7 +967,7 @@ fun StandbyModeSettingsTab(
 
         HybridSectionCard(
             title = "Card Next Prayer Menjelang Adzan",
-            subtitle = "Tampilkan kartu hitung mundur sholat berikutnya di pojok kanan bawah saat standby fullscreen"
+            subtitle = "Tampilkan kartu hitung mundur adzan (UI Slide Utama) di pojok kanan-bawah pada semua mode Fullscreen & sembunyikan HUD lain di pojok kanan-bawah"
         ) {
             HybridToggleRow(
                 label = "Tampilkan Card Next Prayer Saat Mendekati Adzan",
