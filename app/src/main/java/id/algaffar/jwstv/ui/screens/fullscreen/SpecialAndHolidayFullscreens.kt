@@ -239,6 +239,8 @@ fun WaktuJumatFullscreen(
                         JumatKeuanganSlideView(
                             fridayDate = effKeuDate,
                             record = keuRec,
+                            keuanganSettings = jumat.keuangan,
+                            onlineFinanceSettings = snapshot.settings.onlineFinance,
                             isExpanded = true
                         )
                     }
@@ -957,7 +959,11 @@ fun HolidayAndQurbanFullscreen(
         isIdulFitri -> 2
         else -> 1 + qurbanGroups.size.coerceAtLeast(1)
     }
-    val slideDurationSec = (if (isIdulFitri) settings.idulFitri.slideDuration else settings.idulAdha.slideDuration).coerceIn(5, 60)
+    val slideDurationSec = when {
+        isInfoQurbanOnly -> settings.infoQurban.slideDuration
+        isIdulFitri -> settings.idulFitri.slideDuration
+        else -> settings.idulAdha.slideDuration
+    }.coerceIn(5, 60)
 
     var page by remember { mutableIntStateOf(0) }
     LaunchedEffect(slideDurationSec, totalPages) {

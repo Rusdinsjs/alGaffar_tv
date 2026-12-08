@@ -24,6 +24,16 @@ android {
         targetSdk = 35
         versionCode = 10
         versionName = "2.2.10-stb"
+
+        val configuredRecoverySecret = (keystoreProps.getProperty("recoveryMasterSecret")
+            ?: System.getenv("JWS_RECOVERY_SECRET"))
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: "ALGAFFAR-TV-RECOVERY-V1-9F4C2E8A71B0"
+        val escapedSecret = configuredRecoverySecret
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+        buildConfigField("String", "RECOVERY_MASTER_SECRET", "\"$escapedSecret\"")
     }
 
     signingConfigs {
@@ -140,7 +150,6 @@ dependencies {
 
     implementation(libs.ktor.server.core)
     implementation(libs.ktor.server.cio)
-    implementation(libs.ktor.server.websockets)
     implementation(libs.ktor.server.content.negotiation)
     implementation(libs.ktor.serialization.kotlinx.json)
 

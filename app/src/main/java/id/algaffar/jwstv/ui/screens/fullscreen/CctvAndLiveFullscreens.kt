@@ -464,7 +464,7 @@ fun OnlineFinanceFullscreen(
  * Reusable Online Finance Card Content shared between [OnlineFinanceFullscreen]
  * and the `online_finance` System Slide inside Main Standby (`1440 x 675 dp`).
  */
-private val sharedOnlineFinanceManager: OnlineFinanceManager by lazy { OnlineFinanceManager() }
+internal val sharedOnlineFinanceManager: OnlineFinanceManager by lazy { OnlineFinanceManager() }
 
 @Composable
 fun OnlineFinanceCardContent(

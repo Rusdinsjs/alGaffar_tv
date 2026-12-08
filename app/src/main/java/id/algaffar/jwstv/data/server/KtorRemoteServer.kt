@@ -90,9 +90,21 @@ data class RemoteCommandPayload(
         return arr.take(maxItems).mapIndexedNotNull { idx, el ->
             val obj = el as? JsonObject ?: return@mapIndexedNotNull null
             val startTime = (obj["startTime"] as? JsonPrimitive)?.contentOrNull?.trim()?.take(10)
-                ?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
+                ?.takeIf { it.isNotBlank() }
+                ?: run {
+                    val sh = (obj["startHour"] as? JsonPrimitive)?.intOrNull ?: return@run null
+                    val sm = (obj["startMinute"] as? JsonPrimitive)?.intOrNull ?: 0
+                    "%02d:%02d".format(sh.coerceIn(0, 23), sm.coerceIn(0, 59))
+                }
+                ?: return@mapIndexedNotNull null
             val endTime = (obj["endTime"] as? JsonPrimitive)?.contentOrNull?.trim()?.take(10)
-                ?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
+                ?.takeIf { it.isNotBlank() }
+                ?: run {
+                    val eh = (obj["endHour"] as? JsonPrimitive)?.intOrNull ?: return@run null
+                    val em = (obj["endMinute"] as? JsonPrimitive)?.intOrNull ?: 0
+                    "%02d:%02d".format(eh.coerceIn(0, 23), em.coerceIn(0, 59))
+                }
+                ?: return@mapIndexedNotNull null
             val slotId = (obj["id"] as? JsonPrimitive)?.contentOrNull?.trim()?.take(40)
                 ?.takeIf { it.isNotBlank() } ?: "slot_${idx + 1}"
             val enabled = (obj["enabled"] as? JsonPrimitive)?.booleanOrNull ?: true
@@ -204,6 +216,10 @@ class KtorRemoteServer(
     private val rateLimiter = IpRateLimiter(maxRequests = 180, windowMillis = 60_000L)
     private val startedAtMs = System.currentTimeMillis()
     private val cachedHtmlRef = AtomicReference<String?>(null)
+    private val prettyBackupJson = Json {
+        prettyPrint = true
+        encodeDefaults = true
+    }
 
     val isRunning: Boolean
         get() = engine != null
@@ -303,7 +319,7 @@ class KtorRemoteServer(
                         }
 
                         val settings = settingsProvider()
-                        val backupJson = Json { prettyPrint = true; encodeDefaults = true }
+                        val backupJson = prettyBackupJson
                             .encodeToString(id.algaffar.jwstv.domain.model.AppStateSettings.serializer(), settings)
                         val slug = sanitizeFileSlug(settings.brand.name)
                         call.response.headers.append(

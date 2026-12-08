@@ -52,7 +52,7 @@ data class StateMachineTickResult(
 )
 
 /**
- * Deterministic 27-State Machine for JWS TV Masjid Al-Gaffar.
+ * Deterministic 28-State Machine for JWS TV Masjid Al-Gaffar.
  * Ports `stateMachine.ts`, `coreTransitions.ts`, `specialTransitions.ts`, `holidayTransitions.ts`,
  * and `helpers.ts` from the reference codebase.
  */
@@ -609,6 +609,27 @@ class JwsStateMachine(
             }
         }
 
+        // 4A. Scheduled Info Qurban (supports same-day and overnight TimeSlots)
+        if (settings.infoQurban.enabled) {
+            for (slot in settings.infoQurban.timeSlots.filter { it.enabled }) {
+                val (start, end) = resolveTimeSlotWindow(now, slot) ?: continue
+                if (!now.isBefore(start) && now.isBefore(end)) {
+                    val rem = ChronoUnit.SECONDS.between(now, end)
+                    val totalSec = ChronoUnit.SECONDS.between(start, end).coerceAtLeast(1L)
+                    return StateMachineTickResult(
+                        state = AppState.INFO_QURBAN,
+                        activePrayerId = null,
+                        countdownSeconds = rem,
+                        totalStageSeconds = totalSec,
+                        secondsUntilAdzan = null,
+                        shouldTriggerBeep = false,
+                        shouldFadeOutAudio = false,
+                        isNoSunnahWarningActive = false
+                    )
+                }
+            }
+        }
+
         // 4B. Scheduled YouTube Live (including post-Isha streams crossing 00:00)
         if (settings.live.enabled) {
             for (trigger in settings.live.schedules.filter { it.enabled }) {
@@ -707,10 +728,15 @@ class JwsStateMachine(
     ): ZonedDateTime {
         val stageConfig = settings.prayers.forPrayer(prayerId)
         return if (referencePoint.equals("sholat", ignoreCase = true)) {
-            val totalAfterAdzanMin = stageConfig.adzanDuration +
+            val doaAdzanSec = if (settings.media.doaAdzanEnabled) {
+                settings.media.doaAdzanDuration.coerceIn(15, 120).toLong()
+            } else {
+                0L
+            }
+            val totalAfterAdzanSec = (stageConfig.adzanDuration +
                 stageConfig.iqomahDuration +
-                stageConfig.sholatDuration
-            adzanTime.plusMinutes(totalAfterAdzanMin.toLong())
+                stageConfig.sholatDuration).toLong() * 60L + doaAdzanSec
+            adzanTime.plusSeconds(totalAfterAdzanSec)
         } else {
             // Default: relative to start of Tartil
             adzanTime.minusMinutes(stageConfig.tartilDuration.toLong())

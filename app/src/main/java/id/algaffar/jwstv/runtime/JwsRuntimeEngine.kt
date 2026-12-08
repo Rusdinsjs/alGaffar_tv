@@ -347,7 +347,7 @@ class JwsRuntimeEngine(
     fun ensureStarted() {
         if (!started.compareAndSet(false, true)) return
 
-        AppLogger.info("SYSTEM", "Al-Gaffar TV Runtime Engine dimulai (30-State 24/7 Kiosk Engine, Device ID: $deviceCode)")
+        AppLogger.info("SYSTEM", "Al-Gaffar TV Runtime Engine dimulai (28-State 24/7 Kiosk Engine, Device ID: $deviceCode)")
         refreshAudioDurationsAsync()
         refreshStorageHealth()
 
@@ -693,64 +693,100 @@ class JwsRuntimeEngine(
 
     fun downloadAudioPack(packId: String) {
         engineScope.launch {
-            _statusBannerMessage.value = "Mengambil katalog paket audio resmi Al-Gaffar TV..."
-            val catalogRes = audioPackDownloader.fetchCatalog()
-            catalogRes.onSuccess { packs ->
-                val target = packs.firstOrNull { it.id == packId } ?: packs.firstOrNull()
-                if (target == null) {
-                    _statusBannerMessage.value = "Katalog paket audio belum tersedia di server."
-                    return@onSuccess
-                }
-                _statusBannerMessage.value = "Mengunduh ${target.title}..."
-                val dl = audioPackDownloader.downloadPack(target, assetsRootDir) { done, total ->
-                    _statusBannerMessage.value = "Mengunduh ${target.title} ($done/$total file)..."
-                }
-                dl.onSuccess { count ->
-                    refreshAudioDurationsAsync()
-                    _audioInventoryTick.value += 1
-                    refreshStorageHealth()
-                    _statusBannerMessage.value = "Paket '${target.title}' selesai diunduh ($count file audio)!"
-                }.onFailure { err ->
-                    _statusBannerMessage.value = "Gagal mengunduh paket audio: ${err.message}"
-                }
-            }.onFailure { err ->
-                _statusBannerMessage.value = "Gagal terhubung ke server paket audio: ${err.message}. Gunakan Sync USB / Remote PWA."
-            }
+            downloadAudioPackSuspend(packId)
         }
     }
 
     fun downloadImagePack(packId: String) {
         engineScope.launch {
-            _statusBannerMessage.value = "Mengambil katalog paket gambar resmi Al-Gaffar TV..."
-            val catalogRes = imagePackDownloader.fetchCatalog()
-            catalogRes.onSuccess { packs ->
+            downloadImagePackSuspend(packId)
+        }
+    }
+
+    fun downloadStandardMediaBundle() {
+        engineScope.launch {
+            val audioOk = downloadAudioPackSuspend("standard_pack")
+            val imageOk = downloadImagePackSuspend("standard_image_pack")
+            if (audioOk && imageOk) {
+                _statusBannerMessage.value = "Paket Audio & Gambar Standar berhasil terpasang otomatis!"
+            }
+        }
+    }
+
+    private suspend fun downloadAudioPackSuspend(packId: String): Boolean {
+        _statusBannerMessage.value = "Mengambil katalog paket audio resmi Al-Gaffar TV..."
+        val catalogRes = audioPackDownloader.fetchCatalog()
+        return catalogRes.fold(
+            onSuccess = { packs ->
+                val target = packs.firstOrNull { it.id == packId } ?: packs.firstOrNull()
+                if (target == null) {
+                    _statusBannerMessage.value = "Katalog paket audio belum tersedia di server."
+                    return@fold false
+                }
+                _statusBannerMessage.value = "Mengunduh ${target.title}..."
+                val dl = audioPackDownloader.downloadPack(target, assetsRootDir) { done, total ->
+                    _statusBannerMessage.value = "Mengunduh ${target.title} ($done/$total file)..."
+                }
+                dl.fold(
+                    onSuccess = { count ->
+                        refreshAudioDurationsAsync()
+                        _audioInventoryTick.value += 1
+                        refreshStorageHealth()
+                        _statusBannerMessage.value = "Paket '${target.title}' selesai diunduh ($count file audio)!"
+                        true
+                    },
+                    onFailure = { err ->
+                        _statusBannerMessage.value = "Gagal mengunduh paket audio: ${err.message}"
+                        false
+                    }
+                )
+            },
+            onFailure = { err ->
+                _statusBannerMessage.value = "Gagal terhubung ke server paket audio: ${err.message}. Gunakan Sync USB / Remote PWA."
+                false
+            }
+        )
+    }
+
+    private suspend fun downloadImagePackSuspend(packId: String): Boolean {
+        _statusBannerMessage.value = "Mengambil katalog paket gambar resmi Al-Gaffar TV..."
+        val catalogRes = imagePackDownloader.fetchCatalog()
+        return catalogRes.fold(
+            onSuccess = { packs ->
                 val target = packs.firstOrNull { it.id == packId } ?: packs.firstOrNull()
                 if (target == null) {
                     _statusBannerMessage.value = "Katalog paket gambar belum tersedia di server."
-                    return@onSuccess
+                    return@fold false
                 }
                 _statusBannerMessage.value = "Mengunduh ${target.title}..."
                 val dl = imagePackDownloader.downloadPack(target, assetsRootDir) { done, total ->
                     _statusBannerMessage.value = "Mengunduh & optimasi ${target.title} ($done/$total gambar)..."
                 }
-                dl.onSuccess { result ->
-                    updateSettings { prev ->
-                        ImagePackDownloader.applyToSettings(prev, target, result)
+                dl.fold(
+                    onSuccess = { result ->
+                        updateSettings { prev ->
+                            ImagePackDownloader.applyToSettings(prev, target, result)
+                        }
+                        refreshStorageHealth()
+                        val sizeText = MediaStorageManager.formatByteSize(result.totalSavedBytes)
+                        val msg = "Paket '${result.packTitle}' terpasang (${result.downloadedCount} gambar • $sizeText) ke seluruh slot media!"
+                        AppLogger.info("MEDIA", msg)
+                        _statusBannerMessage.value = msg
+                        true
+                    },
+                    onFailure = { err ->
+                        AppLogger.error("MEDIA", "Gagal mengunduh paket gambar: ${err.message}")
+                        _statusBannerMessage.value = "Gagal mengunduh paket gambar: ${err.message}"
+                        false
                     }
-                    refreshStorageHealth()
-                    val sizeText = MediaStorageManager.formatByteSize(result.totalSavedBytes)
-                    val msg = "Paket '${result.packTitle}' terpasang (${result.downloadedCount} gambar • $sizeText) ke seluruh slot media!"
-                    AppLogger.info("MEDIA", msg)
-                    _statusBannerMessage.value = msg
-                }.onFailure { err ->
-                    AppLogger.error("MEDIA", "Gagal mengunduh paket gambar: ${err.message}")
-                    _statusBannerMessage.value = "Gagal mengunduh paket gambar: ${err.message}"
-                }
-            }.onFailure { err ->
+                )
+            },
+            onFailure = { err ->
                 AppLogger.warn("MEDIA", "Gagal terhubung ke server paket gambar: ${err.message}")
                 _statusBannerMessage.value = "Gagal terhubung ke server paket gambar: ${err.message}. Gunakan Sync USB / Remote PWA."
+                false
             }
-        }
+        )
     }
 
     private fun buildAudioInventoryMap(): Map<String, List<String>> {
@@ -1656,7 +1692,7 @@ class JwsRuntimeEngine(
                 "nav_back" -> _remoteNavKeyEvents.tryEmit(KeyEvent.KEYCODE_BACK)
 
                 "screensaver" -> toggleOrSimulate(AppState.SCREENSAVER, 3600L)
-                "stop", "refresh" -> stopAllAndReturnToStandby()
+                "stop", "refresh", "stop_live" -> stopAllAndReturnToStandby()
                 "play_slideshow" -> toggleOrSimulate(AppState.STANDBY_SLIDESHOW, 600L)
                 "next_theme" -> cycleTheme()
                 "next_layout" -> cycleLayout()
@@ -1666,11 +1702,19 @@ class JwsRuntimeEngine(
                 "play_ramadhan" -> toggleOrSimulate(AppState.TARAWIH, 600L)
                 "play_idul_fitri" -> toggleOrSimulate(AppState.IDUL_FITRI, 600L)
                 "play_idul_adha" -> toggleOrSimulate(AppState.IDUL_ADHA, 600L)
+                "play_info_qurban" -> toggleOrSimulate(AppState.INFO_QURBAN, 300L)
                 "play_live" -> toggleOrSimulate(AppState.LIVE, 600L)
                 "play_infaq" -> toggleOrSimulate(AppState.MASJID_QR, 300L)
+                "play_finance_qr" -> toggleOrSimulate(AppState.FINANCE_QR, 300L)
                 "play_online_finance" -> toggleOrSimulate(AppState.ONLINE_FINANCE, 300L)
                 "test_adzan" -> toggleOrSimulate(AppState.ADZAN, 180L)
                 "test_beep" -> testPlayBeep1500Hz()
+                "reboot" -> {
+                    if (!triggerDeviceRebootNow()) {
+                        triggerAppRestartNow()
+                    }
+                }
+                "shutdown" -> stopAllAndReturnToStandby()
 
                 "regenerate_remote_token" -> regenerateRemoteToken()
 
@@ -1716,7 +1760,7 @@ class JwsRuntimeEngine(
                 }
 
                 "set_theme" -> {
-                    val themeId = payload.stringArg("themeId").orEmpty()
+                    val themeId = (payload.stringArg("themeId") ?: payload.stringArg("theme")).orEmpty()
                     if (themeId.isNotBlank()) {
                         updateSettings { prev ->
                             prev.copy(themeSettings = prev.themeSettings.copy(currentThemeId = themeId, autoThemeEnabled = false))
@@ -1724,13 +1768,64 @@ class JwsRuntimeEngine(
                     }
                 }
 
+                "set_auto_theme" -> {
+                    val enabled = payload.booleanArg("enabled")
+                    updateSettings { prev ->
+                        prev.copy(themeSettings = prev.themeSettings.copy(autoThemeEnabled = enabled ?: !prev.themeSettings.autoThemeEnabled))
+                    }
+                }
+
                 "set_layout" -> {
-                    val posStr = payload.stringArg("position").orEmpty()
-                    val pos = LayoutPosition.entries.firstOrNull { it.serialName == posStr }
+                    val posStr = (payload.stringArg("position") ?: payload.stringArg("layout")).orEmpty()
+                    val pos = LayoutPosition.entries.firstOrNull { it.serialName.equals(posStr, ignoreCase = true) }
                     if (pos != null) {
                         updateSettings { prev ->
                             prev.copy(layoutSettings = prev.layoutSettings.copy(position = pos, autoRotateLayout = false))
                         }
+                    }
+                }
+
+                "set_auto_layout" -> {
+                    val enabled = payload.booleanArg("enabled")
+                    updateSettings { prev ->
+                        prev.copy(layoutSettings = prev.layoutSettings.copy(autoRotateLayout = enabled ?: !prev.layoutSettings.autoRotateLayout))
+                    }
+                }
+
+                "set_scale_mode" -> {
+                    val modeStr = (payload.stringArg("scaleMode") ?: payload.stringArg("mode")).orEmpty()
+                    val mode = id.algaffar.jwstv.domain.model.ScaleMode.entries.firstOrNull {
+                        it.serialName.equals(modeStr, ignoreCase = true)
+                    }
+                    if (mode != null) {
+                        updateSettings { prev ->
+                            prev.copy(layoutSettings = prev.layoutSettings.copy(scaleMode = mode))
+                        }
+                    }
+                }
+
+                "set_carousel_interval" -> {
+                    val interval = payload.intArg("interval")?.coerceIn(4, 120)
+                    if (interval != null) {
+                        updateSettings { prev ->
+                            prev.copy(slideConfig = prev.slideConfig.copy(defaultDuration = interval))
+                        }
+                    }
+                }
+
+                "set_global_cycle_duration" -> {
+                    val dur = payload.intArg("duration")?.coerceIn(3, 120)
+                    if (dur != null) {
+                        updateSettings { prev ->
+                            prev.copy(prayerSettings = prev.prayerSettings.copy(prayerTimeScrollInterval = dur))
+                        }
+                    }
+                }
+
+                "toggle_low_power_mode" -> {
+                    val enabled = payload.booleanArg("enabled")
+                    updateSettings { prev ->
+                        prev.copy(performanceMode = enabled ?: !prev.performanceMode)
                     }
                 }
 
@@ -1774,9 +1869,9 @@ class JwsRuntimeEngine(
                     simulateState(AppState.LIVE, 900L)
                 }
 
-                "save_live_presets" -> {
-                    val makkahId = payload.stringArg("makkahVideoId")?.trim()
-                    val madinahId = payload.stringArg("madinahVideoId")?.trim()
+                "save_live_presets", "update_live_presets" -> {
+                    val makkahId = (payload.stringArg("makkahVideoId") ?: payload.stringArg("makkahId"))?.trim()
+                    val madinahId = (payload.stringArg("madinahVideoId") ?: payload.stringArg("madinahId"))?.trim()
                     val customId = payload.stringArg("customVideoId")?.trim()
                     val makkahHls = payload.stringArg("makkahHlsUrl")?.trim()
                     val madinahHls = payload.stringArg("madinahHlsUrl")?.trim()
@@ -1866,14 +1961,14 @@ class JwsRuntimeEngine(
                     }
                 }
 
-                "update_prayer_iqomah", "update_prayer_stage" -> {
+                "update_iqomah", "update_prayer_iqomah", "update_prayer_stage" -> {
                     val prayer = payload.stringArg("prayer").orEmpty().lowercase()
                     val tartil = payload.intArg("tartilDuration")?.coerceIn(5, 60)
                     val adzan = payload.intArg("adzanDuration")?.coerceIn(1, 15)
-                    val iqomah = payload.intArg("iqomahDuration")?.coerceIn(1, 60)
+                    val iqomah = (payload.intArg("iqomahDuration") ?: payload.intArg("duration"))?.coerceIn(1, 60)
                     val sholat = payload.intArg("sholatDuration")?.coerceIn(5, 60)
-                    val imam = payload.rawStringArg("imam")
-                    val muadzin = payload.rawStringArg("muadzin")
+                    val imam = payload.rawStringArg("imam") ?: payload.rawStringArg("imamName")
+                    val muadzin = payload.rawStringArg("muadzin") ?: payload.rawStringArg("muadzinName")
                     val adzanTagline = payload.rawStringArg("adzanTagline")
                     val adzanMessage = payload.rawStringArg("adzanMessage")
                     val sholatMessage = payload.rawStringArg("sholatMessage")
@@ -1917,10 +2012,10 @@ class JwsRuntimeEngine(
                     }
                 }
 
-                "update_jumat_stage" -> {
+                "update_jumat", "update_jumat_stage" -> {
                     val enabled = payload.booleanArg("enabled")
                     val waktuJumat = payload.intArg("waktuJumatDuration")?.coerceIn(3, 45)
-                    val khutbah = payload.intArg("khutbahDuration")?.coerceIn(5, 90)
+                    val khutbah = (payload.intArg("khutbahDuration") ?: payload.intArg("durationMinutes"))?.coerceIn(5, 90)
                     val sholatJumat = payload.intArg("sholatJumatDuration")?.coerceIn(5, 45)
                     val khutbahMsg = payload.rawStringArg("khutbahMessage")
                     val sholatMsg = payload.rawStringArg("sholatMessage")
@@ -2050,16 +2145,29 @@ class JwsRuntimeEngine(
                     }
                 }
 
-                "update_prayer_config" -> {
-                    val province = payload.stringArg("provinceName")
-                    val city = payload.stringArg("cityName")
-                    val lat = payload.doubleArg("latitude")?.coerceIn(-90.0, 90.0)
-                    val lng = payload.doubleArg("longitude")?.coerceIn(-180.0, 180.0)
-                    val ihtiyati = payload.intArg("ihtiyati")?.coerceIn(0, 10)
-                    val hijriAdj = payload.intArg("hijriAdjustment")?.coerceIn(-3, 3)
-                    val method = payload.stringArg("calculationMethod")?.takeIf { it.isNotBlank() }
-                    val madhab = payload.stringArg("madhab")?.takeIf { it.isNotBlank() }
-                    val tz = payload.stringArg("timezone")?.takeIf { it.isNotBlank() }
+                "update_prayer_config", "update_prayer_calculation" -> {
+                    val calcObj = payload.rawJson["calculation"] as? kotlinx.serialization.json.JsonObject
+                    fun strField(k: String): String? =
+                        payload.stringArg(k)
+                            ?: (calcObj?.get(k) as? kotlinx.serialization.json.JsonPrimitive)?.let {
+                                if (it.isString) KtorRemoteServer.sanitizeInput(it.content, 500) else it.content
+                            }
+                    fun dblField(k: String): Double? =
+                        payload.doubleArg(k)
+                            ?: (calcObj?.get(k) as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()
+                    fun intField(k: String): Int? =
+                        payload.intArg(k)
+                            ?: (calcObj?.get(k) as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+
+                    val province = strField("provinceName")
+                    val city = strField("cityName")
+                    val lat = dblField("latitude")?.coerceIn(-90.0, 90.0)
+                    val lng = dblField("longitude")?.coerceIn(-180.0, 180.0)
+                    val ihtiyati = (intField("ihtiyati") ?: intField("ihtiyat"))?.coerceIn(0, 10)
+                    val hijriAdj = intField("hijriAdjustment")?.coerceIn(-3, 3)
+                    val method = (strField("calculationMethod") ?: strField("method"))?.takeIf { it.isNotBlank() }
+                    val madhab = strField("madhab")?.takeIf { it.isNotBlank() }
+                    val tz = strField("timezone")?.takeIf { it.isNotBlank() }
                     updateSettings { prev ->
                         val ps = prev.prayerSettings
                         prev.copy(
@@ -2073,6 +2181,29 @@ class JwsRuntimeEngine(
                                 calculationMethod = method ?: ps.calculationMethod,
                                 madhab = madhab ?: ps.madhab,
                                 timezone = tz ?: ps.timezone
+                            )
+                        )
+                    }
+                }
+
+                "update_prayer_corrections" -> {
+                    val corrObj = (payload.rawJson["corrections"] as? kotlinx.serialization.json.JsonObject) ?: payload.rawJson
+                    fun corrField(k: String): Int? =
+                        (corrObj[k] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()?.coerceIn(-15, 15)
+                    updateSettings { prev ->
+                        val c = prev.prayerSettings.corrections
+                        prev.copy(
+                            prayerSettings = prev.prayerSettings.copy(
+                                corrections = c.copy(
+                                    imsak = corrField("imsak") ?: c.imsak,
+                                    fajr = corrField("fajr") ?: c.fajr,
+                                    sunrise = corrField("sunrise") ?: corrField("syuruq") ?: c.sunrise,
+                                    dhuha = corrField("dhuha") ?: c.dhuha,
+                                    dhuhr = corrField("dhuhr") ?: c.dhuhr,
+                                    asr = corrField("asr") ?: c.asr,
+                                    maghrib = corrField("maghrib") ?: c.maghrib,
+                                    isha = corrField("isha") ?: c.isha
+                                )
                             )
                         )
                     }
@@ -2139,6 +2270,13 @@ class JwsRuntimeEngine(
                         overlayTextList = emptyList(),
                         slideGroups = prev.slideGroups.map { it.copy(overlayIds = emptyList()) }
                     )
+                }
+
+                "update_overlay_speed" -> {
+                    val speed = payload.intArg("speed")?.coerceIn(1, 100)
+                    if (speed != null) {
+                        updateSettings { prev -> prev.copy(overlaySpeed = speed) }
+                    }
                 }
 
                 "add_info" -> {
@@ -2591,10 +2729,10 @@ class JwsRuntimeEngine(
 
                 "cleanup_orphan_media" -> cleanOrphanMedia()
 
-                "update_standby_slideshow" -> {
+                "update_standby_slideshow", "set_fullscreen_standby" -> {
                     val enabled = payload.booleanArg("enabled")
                     val durationMainMinutes = payload.intArg("durationMainMinutes")?.coerceIn(1, 60)
-                    val slideDuration = payload.intArg("slideDuration")?.coerceIn(5, 3600)
+                    val slideDuration = (payload.intArg("slideDuration") ?: payload.intArg("duration"))?.coerceIn(5, 3600)
                     val repeatCount = payload.intArg("repeatCount")?.coerceIn(1, 10)
                     val showNextPrayerCard = payload.booleanArg("showNextPrayerCard")
                     val nextPrayerThreshold = payload.intArg("nextPrayerThresholdMinutes")?.coerceIn(5, 120)
@@ -2711,8 +2849,9 @@ class JwsRuntimeEngine(
                     }
                 }
 
-                "update_ramadhan_full" -> {
-                    val isRamadhan = payload.booleanArg("isRamadhan")
+                "update_ramadhan_full", "update_ramadhan" -> {
+                    val isRamadhan = payload.booleanArg("isRamadhan") ?: payload.booleanArg("enabled")
+                    val tarawihDur = (payload.intArg("tarawihDuration") ?: payload.intArg("duration"))?.coerceIn(1, 120)
                     val currentNight = payload.intArg("currentNight")?.coerceIn(1, 30)
                     val hijriYear = payload.stringArg("hijriYear")
                     val penceramah = payload.rawStringArg("penceramah")
@@ -2767,6 +2906,7 @@ class JwsRuntimeEngine(
                         prev.copy(
                             ramadhan = ram.copy(
                                 isRamadhan = isRamadhan ?: ram.isRamadhan,
+                                tarawihDuration = tarawihDur ?: ram.tarawihDuration,
                                 currentNight = targetNight,
                                 hijriYear = hijriYear ?: ram.hijriYear,
                                 petugas = petugasList,
@@ -2935,6 +3075,22 @@ class JwsRuntimeEngine(
                     }
                 }
 
+                "update_info_qurban" -> {
+                    val enabled = payload.booleanArg("enabled")
+                    val slideDuration = payload.intArg("slideDuration")?.coerceIn(5, 60)
+                    val timeSlots = payload.timeSlotsArg("timeSlots")
+                    updateSettings { prev ->
+                        val iq = prev.infoQurban
+                        prev.copy(
+                            infoQurban = iq.copy(
+                                enabled = enabled ?: iq.enabled,
+                                slideDuration = slideDuration ?: iq.slideDuration,
+                                timeSlots = timeSlots ?: iq.timeSlots
+                            )
+                        )
+                    }
+                }
+
                 "update_screensaver" -> {
                     val enabled = payload.booleanArg("enabled")
                     val startTime = payload.stringArg("startTime")
@@ -3024,31 +3180,50 @@ class JwsRuntimeEngine(
                     }
                 }
 
-                "toggle_switch_channel" -> {
+                "toggle_switch_channel", "toggle_switch" -> {
                     val id = payload.stringArg("id").orEmpty()
-                    if (id.isNotBlank()) {
+                    val idxArg = payload.intArg("index")
+                    val explicitEnabled = payload.booleanArg("enabled")
+                    if (id.isNotBlank() || idxArg != null) {
                         updateSettings { prev ->
                             prev.copy(
                                 switchSettings = prev.switchSettings.copy(
-                                    switches = prev.switchSettings.switches.map { ch -> if (ch.id == id) ch.copy(enabled = !ch.enabled) else ch }
+                                    switches = prev.switchSettings.switches.mapIndexed { idx, ch ->
+                                        val match = (id.isNotBlank() && ch.id == id) || (id.isBlank() && idxArg == idx)
+                                        if (match) ch.copy(enabled = explicitEnabled ?: !ch.enabled) else ch
+                                    }
                                 )
                             )
                         }
                     }
                 }
 
-                "update_switch_channel" -> {
-                    val channelId = payload.stringArg("id").orEmpty()
-                    if (channelId.isNotBlank()) {
-                        val name = payload.stringArg("name")?.trim()?.uppercase()
-                        val rawPin = payload.intArg("pin")
-                        val enabled = payload.booleanArg("enabled")
-                        val triggerMode = payload.stringArg("triggerMode")?.lowercase()?.takeIf { it in setOf("prayer", "state") }
-                        val onState = payload.stringArg("onState")?.lowercase()
-                        val onStateOffset = payload.intArg("onStateOffset")?.coerceIn(-30, 60)
-                        val offState = payload.stringArg("offState")?.lowercase()
-                        val offStateOffset = payload.intArg("offStateOffset")?.coerceIn(-30, 60)
-                        val schedObj = payload.rawJson["schedules"] as? kotlinx.serialization.json.JsonObject
+                "update_switch_channel", "update_switch_config" -> {
+                    val nestedSw = payload.rawJson["switch"] as? kotlinx.serialization.json.JsonObject
+                    fun swStr(k: String): String? =
+                        payload.stringArg(k)
+                            ?: (nestedSw?.get(k) as? kotlinx.serialization.json.JsonPrimitive)?.let {
+                                if (it.isString) KtorRemoteServer.sanitizeInput(it.content, 500) else it.content
+                            }
+                    fun swInt(k: String): Int? =
+                        payload.intArg(k)
+                            ?: (nestedSw?.get(k) as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+                    fun swBool(k: String): Boolean? =
+                        payload.booleanArg(k)
+                            ?: (nestedSw?.get(k) as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull()
+
+                    val channelId = swStr("id").orEmpty()
+                    val rawPin = swInt("pin")
+                    if (channelId.isNotBlank() || rawPin != null) {
+                        val name = swStr("name")?.trim()?.uppercase()
+                        val enabled = swBool("enabled")
+                        val triggerMode = (swStr("triggerMode") ?: swStr("triggerType"))?.lowercase()?.takeIf { it in setOf("prayer", "state") }
+                        val onState = swStr("onState")?.lowercase()
+                        val onStateOffset = swInt("onStateOffset")?.coerceIn(-30, 60)
+                        val offState = swStr("offState")?.lowercase()
+                        val offStateOffset = swInt("offStateOffset")?.coerceIn(-30, 60)
+                        val schedObj = (payload.rawJson["schedules"] as? kotlinx.serialization.json.JsonObject)
+                            ?: (nestedSw?.get("schedules") as? kotlinx.serialization.json.JsonObject)
 
                         updateSettings { prev ->
                             val maxPins = prev.switchSettings.maxRelayPins()
@@ -3056,7 +3231,9 @@ class JwsRuntimeEngine(
                             prev.copy(
                                 switchSettings = prev.switchSettings.copy(
                                     switches = prev.switchSettings.switches.map { ch ->
-                                        if (ch.id != channelId) ch
+                                        val isTarget = (channelId.isNotBlank() && ch.id == channelId) ||
+                                            (channelId.isBlank() && rawPin != null && ch.pin == rawPin)
+                                        if (!isTarget) ch
                                         else {
                                             val updatedSchedules = if (schedObj != null) {
                                                 val map = ch.schedules.toMutableMap()
@@ -3091,10 +3268,18 @@ class JwsRuntimeEngine(
                     }
                 }
 
-                "test_switch_pin" -> {
+                "test_switch_pin", "test_switch" -> {
                     val pin = payload.intArg("pin") ?: 1
-                    val turnOn = payload.booleanArg("turnOn") ?: true
-                    toggleManualRelay(pin, turnOn)
+                    val explicitTurnOn = payload.booleanArg("turnOn")
+                    if (explicitTurnOn != null) {
+                        toggleManualRelay(pin, explicitTurnOn)
+                    } else {
+                        toggleManualRelay(pin, true)
+                        engineScope.launch {
+                            delay(2_000L)
+                            toggleManualRelay(pin, false)
+                        }
+                    }
                 }
 
                 "update_admin_pin" -> {

@@ -525,10 +525,12 @@
         input[type="text"],
         input[type="number"],
         input[type="password"],
+        input[type="time"],
         select,
         textarea {
             width: 100%;
             background: #0b0e14;
+            color-scheme: dark;
             border: 1px solid #262e3d;
             border-radius: 12px;
             padding: 12px 13px;
@@ -2092,11 +2094,11 @@
                 <div class="grid-2">
                     <div class="form-group">
                         <label>Jam Mulai (HH:mm)</label>
-                        <input type="text" id="ssStartTime" placeholder="22:00">
+                        <input type="time" id="ssStartTime" value="22:00">
                     </div>
                     <div class="form-group">
                         <label>Jam Selesai (HH:mm)</label>
-                        <input type="text" id="ssEndTime" placeholder="03:30">
+                        <input type="time" id="ssEndTime" value="03:30">
                     </div>
                 </div>
                 <button class="submit-btn secondary" onclick="saveScreensaver()">💾 SIMPAN SCREENSAVER</button>

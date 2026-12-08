@@ -4,7 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * 27 Application States of JWS TV Masjid Al-Gaffar.
+ * 28 Application States of JWS TV Masjid Al-Gaffar.
  * Serial names match 100% with `AppState` in `src/types/appState.ts`.
  */
 @Serializable

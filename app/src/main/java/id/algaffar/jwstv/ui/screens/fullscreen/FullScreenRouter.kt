@@ -51,7 +51,7 @@ import id.algaffar.jwstv.ui.theme.LocalPerformanceMode
 import java.io.File
 
 /**
- * Master 27-State Router (`src/components/Screens/FullScreen/index.tsx`).
+ * Master 28-State Router (`src/components/Screens/FullScreen/index.tsx`).
  * Routes the current [AppState] to either [StandbyScreen] or the corresponding Fullscreen view.
  */
 @Composable

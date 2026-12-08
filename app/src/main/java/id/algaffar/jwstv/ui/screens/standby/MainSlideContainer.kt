@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -80,14 +81,17 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import id.algaffar.jwstv.data.cctv.FinancialSummaryData
 import id.algaffar.jwstv.domain.engine.JwsStateMachine
 import id.algaffar.jwstv.domain.model.AppStateSettings
 import id.algaffar.jwstv.domain.model.BrandSettings
 import id.algaffar.jwstv.domain.model.FloatingOverlayItem
 import id.algaffar.jwstv.domain.model.GroupSlideEntry
 import id.algaffar.jwstv.domain.model.JumatKeuanganRecord
+import id.algaffar.jwstv.domain.model.JumatKeuanganSettings
 import id.algaffar.jwstv.domain.model.JumatPetugasRecord
 import id.algaffar.jwstv.domain.model.MasjidQrSettings
+import id.algaffar.jwstv.domain.model.OnlineFinanceSettings
 import id.algaffar.jwstv.domain.model.OverlayRenderArea
 import id.algaffar.jwstv.domain.model.QurbanGroup
 import id.algaffar.jwstv.domain.model.RamadhanSettings
@@ -802,6 +806,8 @@ fun RenderSystemDataSlideIfApplicable(
                         JumatKeuanganSlideView(
                             fridayDate = effDate ?: today.toString(),
                             record = rec,
+                            keuanganSettings = settings.jumat.keuangan,
+                            onlineFinanceSettings = settings.onlineFinance,
                             isExpanded = isExpanded
                         )
                     }
@@ -1393,9 +1399,56 @@ private fun OfficerRoleCard(
 fun JumatKeuanganSlideView(
     fridayDate: String,
     record: JumatKeuanganRecord,
+    keuanganSettings: JumatKeuanganSettings? = null,
+    onlineFinanceSettings: OnlineFinanceSettings? = null,
     isExpanded: Boolean = false
 ) {
     val palette = LocalJwsTheme.current
+    val activeOnlineSettings = onlineFinanceSettings?.takeIf { it.enabled }
+    val activeKeuanganSettings = keuanganSettings?.takeIf { it.source == "online" }
+    val isOnlineSource = activeOnlineSettings != null && activeKeuanganSettings != null
+    var remoteSummary by remember { mutableStateOf<id.algaffar.jwstv.data.cctv.FinancialSummaryData?>(null) }
+
+    LaunchedEffect(
+        activeOnlineSettings,
+        activeKeuanganSettings
+    ) {
+        if (activeOnlineSettings == null || activeKeuanganSettings == null) {
+            remoteSummary = null
+            return@LaunchedEffect
+        }
+        val intervalMs = activeOnlineSettings.refreshIntervalMinutes.coerceAtLeast(1) * 60_000L
+        while (true) {
+            remoteSummary = id.algaffar.jwstv.ui.screens.fullscreen.sharedOnlineFinanceManager.fetchFinancialData(
+                onlineFinance = activeOnlineSettings,
+                localJumatKeuangan = activeKeuanganSettings
+            )
+            delay(intervalMs)
+        }
+    }
+
+    val activeRemote = remoteSummary?.takeIf { isOnlineSource && !it.isLocalFallback }
+    val displayRecord = if (activeRemote != null) {
+        JumatKeuanganRecord(
+            saldoKasLalu = activeRemote.balance - activeRemote.income + activeRemote.expense,
+            pemasukan = activeRemote.income,
+            pengeluaran = activeRemote.expense
+        )
+    } else {
+        record
+    }
+    val displayTitle = when {
+        keuanganSettings?.customTitle?.isNotBlank() == true &&
+            !(isOnlineSource && keuanganSettings.customTitle == "Laporan Infaq Kas Jum'at") ->
+            keuanganSettings.customTitle.uppercase()
+        isOnlineSource -> "LAPORAN KAS MASJID"
+        else -> "LAPORAN KEUANGAN KAS MASJID (JUM'AT)"
+    }
+    val displaySubtitle = if (activeRemote != null && activeRemote.lastUpdated.isNotBlank()) {
+        "Sync Google Sheets: ${activeRemote.lastUpdated}"
+    } else {
+        "Periode Laporan: $fridayDate"
+    }
 
     Column(
         modifier = Modifier
@@ -1415,13 +1468,13 @@ fun JumatKeuanganSlideView(
             )
             Column {
                 Text(
-                    text = "LAPORAN KEUANGAN KAS MASJID (JUM'AT)",
+                    text = displayTitle,
                     color = palette.textPrimary,
                     fontSize = if (isExpanded) 44.sp else 38.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
-                    text = "Periode Laporan: $fridayDate",
+                    text = displaySubtitle,
                     color = palette.textSecondary,
                     fontSize = if (isExpanded) 28.sp else 24.sp,
                     fontWeight = FontWeight.Medium
@@ -1444,14 +1497,14 @@ fun JumatKeuanganSlideView(
             ) {
                 FinanceMetricBox(
                     label = "SALDO KAS LALU",
-                    amount = record.saldoKasLalu,
+                    amount = displayRecord.saldoKasLalu,
                     valueColor = palette.textPrimary,
                     isExpanded = isExpanded,
                     modifier = Modifier.weight(1f)
                 )
                 FinanceMetricBox(
                     label = "TOTAL PEMASUKAN (+)",
-                    amount = record.pemasukan,
+                    amount = displayRecord.pemasukan,
                     valueColor = if (palette.isLight) Color(0xFF059669) else Color(0xFF34D399),
                     isExpanded = isExpanded,
                     modifier = Modifier.weight(1f)
@@ -1466,14 +1519,14 @@ fun JumatKeuanganSlideView(
             ) {
                 FinanceMetricBox(
                     label = "TOTAL PENGELUARAN (-)",
-                    amount = record.pengeluaran,
+                    amount = displayRecord.pengeluaran,
                     valueColor = if (palette.isLight) Color(0xFFDC2626) else Color(0xFFF87171),
                     isExpanded = isExpanded,
                     modifier = Modifier.weight(1f)
                 )
                 FinanceMetricBox(
                     label = "SALDO AKHIR KAS MASJID",
-                    amount = record.saldoAkhir,
+                    amount = displayRecord.saldoAkhir,
                     valueColor = palette.accentSecondary,
                     isHighlighted = true,
                     isExpanded = isExpanded,

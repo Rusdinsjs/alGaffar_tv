@@ -7,6 +7,7 @@ import id.algaffar.jwstv.domain.model.AppState
 import id.algaffar.jwstv.domain.model.AppStateSettings
 import id.algaffar.jwstv.domain.model.IdulAdhaSettings
 import id.algaffar.jwstv.domain.model.IdulFitriSettings
+import id.algaffar.jwstv.domain.model.InfoQurbanSettings
 import id.algaffar.jwstv.domain.model.JumatPetugasRecord
 import id.algaffar.jwstv.domain.model.LiveSettings
 import id.algaffar.jwstv.domain.model.MediaDisplaySettings
@@ -423,5 +424,75 @@ class JwsStateMachineTest {
         assertEquals(AppState.LIVE, tick.state)
         assertEquals(PrayerId.ISHA, tick.activePrayerId)
         assertTrue(tick.countdownSeconds > 0L)
+    }
+
+    @Test
+    fun `Scheduled InfoQurban activates automatically within enabled timeSlots and yields to prayer cycle`() {
+        val base = AppStateSettings()
+        val settings = base.copy(
+            infoQurban = InfoQurbanSettings(
+                enabled = true,
+                timeSlots = listOf(TimeSlot(id = "q1", startTime = "08:00", endTime = "10:00", enabled = true)),
+                slideDuration = 15
+            )
+        )
+        // Inside 08:00 - 10:00 slot (far from prayer times) -> INFO_QURBAN
+        val at0830 = ZonedDateTime.of(2026, 5, 28, 8, 30, 0, 0, makassarZone)
+        val tickInside = stateMachine.evaluateTick(at0830, settings)
+        assertEquals(AppState.INFO_QURBAN, tickInside.state)
+        assertEquals(90 * 60L, tickInside.countdownSeconds)
+        assertEquals(120 * 60L, tickInside.totalStageSeconds)
+
+        // Outside slot at 10:05 -> STANDBY
+        val at1005 = ZonedDateTime.of(2026, 5, 28, 10, 5, 0, 0, makassarZone)
+        val tickOutside = stateMachine.evaluateTick(at1005, settings)
+        assertEquals(AppState.STANDBY, tickOutside.state)
+    }
+
+    @Test
+    fun `Post-sholat LiveScheduleTrigger accounts for doaAdzanDuration and timeSlotsArg parses desktop format`() {
+        val base = AppStateSettings()
+        val settings = base.copy(
+            media = base.media.copy(doaAdzanEnabled = true, doaAdzanDuration = 60),
+            prayers = base.prayers.copy(
+                asr = base.prayers.asr.copy(adzanDuration = 5, iqomahDuration = 10, sholatDuration = 10)
+            ),
+            live = LiveSettings(
+                enabled = true,
+                source = "makkah",
+                schedules = listOf(
+                    id.algaffar.jwstv.domain.model.LiveScheduleTrigger(
+                        id = "post-asr-live",
+                        prayerId = "asr",
+                        referencePoint = "sholat",
+                        startOffsetMinutes = 0,
+                        durationMinutes = 15,
+                        enabled = true
+                    )
+                )
+            )
+        )
+        val day = ZonedDateTime.of(2026, 3, 10, 15, 0, 0, 0, makassarZone)
+        val schedule = prayerCalculator.calculateSchedule(day, settings.prayerSettings)
+        val asrTime = schedule.timeFor(PrayerId.ASR)
+
+        // 5m Adzan + 60s Doa + 10m Iqomah + 10m Sholat = 26m total; at +25m 30s still PELAKSANAAN_SHOLAT
+        val duringSholat = stateMachine.evaluateTick(asrTime.plusMinutes(25).plusSeconds(30), settings, schedule)
+        assertEquals(AppState.PELAKSANAAN_SHOLAT, duringSholat.state)
+
+        // At +26m 05s -> LIVE starts right after sholat + doaAdzan finishes, with 14m 55s remaining (not 13m 55s!)
+        val liveStart = stateMachine.evaluateTick(asrTime.plusMinutes(26).plusSeconds(5), settings, schedule)
+        assertEquals(AppState.LIVE, liveStart.state)
+        assertEquals(15 * 60L - 5L, liveStart.countdownSeconds)
+
+        // RemoteCommandPayload.timeSlotsArg parses desktop startHour/startMinute/endHour/endMinute format
+        val rawJson = kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"action":"update_info_qurban","timeSlots":[{"id":"s1","startHour":6,"startMinute":30,"endHour":9,"endMinute":15,"enabled":true}]}"""
+        ) as kotlinx.serialization.json.JsonObject
+        val payload = id.algaffar.jwstv.data.server.RemoteCommandPayload("update_info_qurban", rawJson)
+        val slots = payload.timeSlotsArg("timeSlots")
+        assertEquals(1, slots?.size)
+        assertEquals("06:30", slots?.first()?.startTime)
+        assertEquals("09:15", slots?.first()?.endTime)
     }
 }

@@ -6,8 +6,8 @@ description: Aturan wajib sinkronisasi perubahan dari jws-algaffar ke alGaffar_t
 # Aturan Sinkronisasi Perubahan Lintas Aplikasi (`jws-algaffar` & `alGaffar_tv`)
 
 Proyek JWS Masjid Al-Gaffar terdiri dari dua repositori/aplikasi yang berjalan berdampingan:
-1. **`jws-algaffar`** (`/home/rus/Projects/jws-algaffar`) — Aplikasi Tauri v2 + Rust + React 19 (TypeScript).
-2. **`alGaffar_tv`** (`/home/rus/StudioProjects/alGaffar_tv`) — Aplikasi Native Android TV dengan Kotlin 2.0 + Jetpack Compose (`id.algaffar.jwstv`).
+1. **`jws-algaffar`** (`d:\Ngoding\jws-algaffar`) — Aplikasi Desktop Windows/Linux/macOS (Tauri v2 + Rust + React 19 / TypeScript).
+2. **`alGaffar_tv`** (`d:\Ngoding\alGaffar_tv`) — Aplikasi Native Android TV (Kotlin 2.0 + Jetpack Compose, `id.algaffar.jwstv`).
 
 ## Ketentuan Wajib
 1. **Sinkronisasi Otomatis (`jws-algaffar` -> `alGaffar_tv`)**:

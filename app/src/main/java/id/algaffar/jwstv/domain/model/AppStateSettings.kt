@@ -544,6 +544,13 @@ data class IdulAdhaSettings(
     fun resolvedRepeatCount(): Int = repeatCount.coerceIn(1, 10)
 }
 
+@Serializable
+data class InfoQurbanSettings(
+    val enabled: Boolean = false,
+    val timeSlots: List<TimeSlot> = listOf(TimeSlot(id = "1", startTime = "06:00", endTime = "09:00", enabled = true)),
+    val slideDuration: Int = 15
+)
+
 // ==================== SLIDES, STANDBY SLIDESHOW & SCREENSAVER ====================
 
 @Serializable
@@ -1887,6 +1894,7 @@ data class AppStateSettings(
     val ramadhan: RamadhanSettings = RamadhanSettings(),
     val idulFitri: IdulFitriSettings = IdulFitriSettings(),
     val idulAdha: IdulAdhaSettings = IdulAdhaSettings(),
+    val infoQurban: InfoQurbanSettings = InfoQurbanSettings(),
     val slideConfig: SlideGlobalConfig = SlideGlobalConfig(),
     val slides: List<SlideItem> = SlideItem.defaultSystemSlides(),
     val slideGroups: List<SlideshowGroup> = SlideshowGroup.defaultGroups(),

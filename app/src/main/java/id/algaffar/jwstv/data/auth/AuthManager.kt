@@ -78,9 +78,11 @@ object OfflinePinRecoveryEngine {
 
     /**
      * Master HMAC key shared with `tools/pin_recovery_generator.html`.
-     * Change this value before commercial mass-production builds.
+     * Injected via `BuildConfig.RECOVERY_MASTER_SECRET` (`recoveryMasterSecret` in `keystore.properties`
+     * or `JWS_RECOVERY_SECRET` environment variable).
      */
-    internal const val MASTER_RECOVERY_SECRET = "ALGAFFAR-TV-RECOVERY-V1-9F4C2E8A71B0"
+    internal val MASTER_RECOVERY_SECRET: String
+        get() = id.algaffar.jwstv.BuildConfig.RECOVERY_MASTER_SECRET
 
     private const val CHALLENGE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     private val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE

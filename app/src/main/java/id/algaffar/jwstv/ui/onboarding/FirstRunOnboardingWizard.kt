@@ -24,11 +24,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mosque
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -51,9 +55,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import id.algaffar.jwstv.BuildConfig
 import id.algaffar.jwstv.data.auth.AuthManager
 import id.algaffar.jwstv.data.location.CityPreset
 import id.algaffar.jwstv.data.location.IndonesiaCityRepository
+import id.algaffar.jwstv.data.update.OtaCheckResult
 import id.algaffar.jwstv.domain.engine.PrayerTimeCalculator
 import id.algaffar.jwstv.domain.model.AppStateSettings
 import id.algaffar.jwstv.domain.model.PrayerId
@@ -69,7 +75,7 @@ import id.algaffar.jwstv.ui.theme.LocalJwsTheme
 import id.algaffar.jwstv.ui.theme.ThemeEngine
 
 /**
- * 4-Step Hybrid First-Run Onboarding Wizard for Al-Gaffar TV (STB Bundling Edition).
+ * 5-Step Hybrid First-Run Onboarding Wizard for Al-Gaffar TV (STB Bundling Edition).
  * - Designed for 100% TV D-Pad remote operation AND simultaneous smartphone QR setup.
  * - Includes Technician / Factory Provisioning skip mode so resellers/installers can pre-configure quickly.
  */
@@ -77,7 +83,13 @@ import id.algaffar.jwstv.ui.theme.ThemeEngine
 @Composable
 fun FirstRunOnboardingWizard(
     snapshot: JwsRuntimeSnapshot,
+    statusBannerMessage: String = "",
+    otaCheckResult: OtaCheckResult? = null,
     onTestBeep: () -> Unit,
+    onCheckOtaUpdate: () -> Unit = {},
+    onDownloadStandardBundle: () -> Unit = {},
+    onDownloadAudioPack: (String) -> Unit = {},
+    onDownloadImagePack: (String) -> Unit = {},
     onCompleteOnboarding: ((AppStateSettings) -> AppStateSettings) -> Unit
 ) {
     val context = LocalContext.current
@@ -201,7 +213,7 @@ fun FirstRunOnboardingWizard(
             .padding(36.dp),
         horizontalArrangement = Arrangement.spacedBy(28.dp)
     ) {
-        // ==================== LEFT PANEL: 4-STEP WIZARD ====================
+        // ==================== LEFT PANEL: 5-STEP WIZARD ====================
         Column(
             modifier = Modifier
                 .weight(1.65f)
@@ -228,10 +240,11 @@ fun FirstRunOnboardingWizard(
                     )
                     Text(
                         text = when (step) {
-                            0 -> "Langkah 1/4 — Identitas Masjid"
-                            1 -> "Langkah 2/4 — Pilih Provinsi & Kabupaten/Kota"
-                            2 -> "Langkah 3/4 — Buat PIN Pengurus DKM Baru"
-                            else -> "Langkah 4/4 — Pilih Tema, Jam & Uji Suara"
+                            0 -> "Langkah 1/5 — Identitas Masjid"
+                            1 -> "Langkah 2/5 — Pilih Provinsi & Kabupaten/Kota"
+                            2 -> "Langkah 3/5 — Buat PIN Pengurus DKM Baru"
+                            3 -> "Langkah 4/5 — Pilih Tema, Jam & Uji Suara"
+                            else -> "Langkah 5/5 — 1-Klik Audio & Gambar + Update OTA"
                         },
                         color = palette.textPrimary,
                         fontSize = 26.sp,
@@ -250,7 +263,7 @@ fun FirstRunOnboardingWizard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                listOf("1. Masjid", "2. Kota Sholat", "3. PIN Admin", "4. Tampilan").forEachIndexed { idx, lbl ->
+                listOf("1. Masjid", "2. Kota Sholat", "3. PIN Admin", "4. Tampilan", "5. Media & OTA").forEachIndexed { idx, lbl ->
                     val active = idx == step
                     val done = idx < step
                     Box(
@@ -451,7 +464,7 @@ fun FirstRunOnboardingWizard(
                         )
                     }
 
-                    else -> {
+                    3 -> {
                         HybridSectionCard(
                             title = "Pilih Tema Visual Awal",
                             subtitle = "Tersedia 17 tema mewah + auto-rotasi 24 jam yang bisa diubah kapan saja"
@@ -499,6 +512,58 @@ fun FirstRunOnboardingWizard(
                             )
                         }
                     }
+
+                    else -> {
+                        HybridSectionCard(
+                            title = "1-Klik Paket Audio & Gambar Standar Masjid",
+                            subtitle = "Unduh & pasang otomatis audio (Tartil, Tarhim, Adzan) serta gambar latar & slide standar agar langsung siap tampil."
+                        ) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                HybridButton(
+                                    label = "1-Klik Audio & Gambar Standar",
+                                    icon = Icons.Default.CloudDownload,
+                                    isPrimary = true,
+                                    onClick = onDownloadStandardBundle
+                                )
+                                HybridButton(
+                                    label = "Audio Standar Saja",
+                                    icon = Icons.Default.MusicNote,
+                                    onClick = { onDownloadAudioPack("standard_pack") }
+                                )
+                                HybridButton(
+                                    label = "Gambar Standar Saja",
+                                    icon = Icons.Default.Image,
+                                    onClick = { onDownloadImagePack("standard_image_pack") }
+                                )
+                            }
+                            if (statusBannerMessage.isNotBlank()) {
+                                HybridInfoBanner(text = statusBannerMessage)
+                            }
+                        }
+
+                        HybridSectionCard(
+                            title = "Pembaruan Aplikasi (Update OTA)",
+                            subtitle = "Versi terpasang saat ini: v${BuildConfig.VERSION_NAME} (Code ${BuildConfig.VERSION_CODE})"
+                        ) {
+                            HybridButton(
+                                label = "Cek & Update OTA Sekarang",
+                                icon = Icons.Default.SystemUpdate,
+                                onClick = onCheckOtaUpdate
+                            )
+                            val ota = otaCheckResult
+                            if (ota != null) {
+                                val msg = if (ota.hasUpdate) {
+                                    "Pembaruan tersedia: v${ota.manifest?.versionName ?: "-"} — ${ota.message}"
+                                } else {
+                                    "Sudah versi terbaru (v${BuildConfig.VERSION_NAME})."
+                                }
+                                HybridInfoBanner(text = msg)
+                            }
+                        }
+                    }
                 }
             }
 
@@ -515,7 +580,7 @@ fun FirstRunOnboardingWizard(
                     onClick = { if (step > 0) step-- }
                 )
 
-                if (step < 3) {
+                if (step < 4) {
                     HybridButton(
                         label = "Lanjut Langkah Berikutnya",
                         icon = Icons.Default.ArrowForward,

@@ -651,9 +651,17 @@ class MainActivity : ComponentActivity() {
                             when {
                                 !settings.onboardingCompleted -> {
                                     val onboardingSnapshot by viewModel.snapshotFlow.collectAsState()
+                                    val onboardingOta by viewModel.otaCheckResultFlow.collectAsState()
+                                    val onboardingBanner by viewModel.statusBanner.collectAsState()
                                     FirstRunOnboardingWizard(
                                         snapshot = onboardingSnapshot,
+                                        statusBannerMessage = onboardingBanner.message,
+                                        otaCheckResult = onboardingOta,
                                         onTestBeep = { viewModel.testPlayBeep1500Hz() },
+                                        onCheckOtaUpdate = { viewModel.checkOtaUpdate() },
+                                        onDownloadStandardBundle = { viewModel.downloadStandardMediaBundle() },
+                                        onDownloadAudioPack = { packId -> viewModel.downloadAudioPack(packId) },
+                                        onDownloadImagePack = { packId -> viewModel.downloadImagePack(packId) },
                                         onCompleteOnboarding = { transform -> viewModel.updateSettings(transform) }
                                     )
                                 }
