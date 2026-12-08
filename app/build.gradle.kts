@@ -22,8 +22,8 @@ android {
         applicationId = "id.algaffar.jwstv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "2.2.10-stb"
+        versionCode = 11
+        versionName = "1.1.1-stb"
 
         val configuredRecoverySecret = (keystoreProps.getProperty("recoveryMasterSecret")
             ?: System.getenv("JWS_RECOVERY_SECRET"))
