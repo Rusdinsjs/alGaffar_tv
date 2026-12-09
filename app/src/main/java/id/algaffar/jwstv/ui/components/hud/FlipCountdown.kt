@@ -41,6 +41,9 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -49,12 +52,37 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.algaffar.jwstv.ui.theme.LocalJwsTheme
 import id.algaffar.jwstv.ui.theme.LocalPerformanceMode
+import kotlin.math.roundToInt
 
 private val GravityEaseIn = CubicBezierEasing(0.55f, 0.055f, 0.675f, 0.19f)
 private val MechanicalEaseOut = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1.0f)
 
+internal data class FlipFacePlacement(
+    val fullHeightPx: Int,
+    val visibleHeightPx: Int,
+    val yOffsetPx: Int
+)
+
 /**
- * Single 3D Mechanical Split-Flap (Flip-Flop / Plif-Plof) digit card (`1.3x` scaled for 1920x1080 TV: `340 x 445 dp`).
+ * Computes full-height measurement and vertical offset for a split-flap half face so that:
+ * - The full digit container is always measured at `2 * halfHeightPx` (ignoring the parent's half-height clamp)
+ * - The reported layout height matches `halfHeightPx` (preventing Compose parent auto-centering)
+ * - Top half places full face at `y = 0` (`[0, halfHeightPx)`) and bottom half at `y = -halfHeightPx` (`[halfHeightPx, 2 * halfHeightPx)`).
+ */
+internal fun computeFlipFacePlacement(
+    halfHeightPx: Int,
+    isTopHalf: Boolean
+): FlipFacePlacement {
+    val safeHalf = halfHeightPx.coerceAtLeast(1)
+    return FlipFacePlacement(
+        fullHeightPx = safeHalf * 2,
+        visibleHeightPx = safeHalf,
+        yOffsetPx = if (isTopHalf) 0 else -safeHalf
+    )
+}
+
+/**
+ * Single 3D Mechanical Split-Flap (Flip-Flop / Plif-Plof) digit card (`1.3x` scaled for 1920x1080 TV: `340 x 444 dp`).
  * - Only animates when [digit] actually changes.
  * - Automatically skips 3D flap animation when `LocalPerformanceMode.current` is enabled for Mali-450 stability.
  */
@@ -100,8 +128,10 @@ fun FlipDigitCard(
     }
 
     val cardWidth = 340.dp
-    val cardHeight = 445.dp
-    val halfHeight = 222.5.dp
+    val cardPadding = 2.dp
+    val cardHeight = 444.dp
+    val innerHeight = cardHeight - (cardPadding * 2) // 440.dp exact
+    val halfHeight = innerHeight / 2                 // 220.dp exact (0px seam mismatch)
     val outerShape = RoundedCornerShape(40.dp)
     val innerShape = RoundedCornerShape(37.dp)
 
@@ -133,52 +163,85 @@ fun FlipDigitCard(
 
     @Composable
     fun DigitFace(char: Char, isTopHalf: Boolean) {
+        val digitFontSize = 312.sp
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(cardHeight)
-                .graphicsLayer {
-                    translationY = if (isTopHalf) 0f else -halfHeight.toPx()
+                .fillMaxSize()
+                .layout { measurable, constraints ->
+                    val placement = computeFlipFacePlacement(
+                        halfHeightPx = constraints.maxHeight,
+                        isTopHalf = isTopHalf
+                    )
+                    val fullConstraints = constraints.copy(
+                        minHeight = placement.fullHeightPx,
+                        maxHeight = placement.fullHeightPx
+                    )
+                    val placeable = measurable.measure(fullConstraints)
+                    layout(placeable.width, placement.visibleHeightPx) {
+                        placeable.placeRelative(0, placement.yOffsetPx)
+                    }
                 },
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = char.toString(),
-                color = digitColor,
-                fontSize = 312.sp,
-                lineHeight = 312.sp,
-                fontFamily = FontFamily.SansSerif,
-                fontWeight = FontWeight.Black,
-                maxLines = 1,
-                softWrap = false,
-                style = TextStyle(
-                    fontFeatureSettings = "tnum",
-                    drawStyle = Stroke(
-                        width = 8f,
-                        join = StrokeJoin.Round
-                    ),
-                    platformStyle = PlatformTextStyle(includeFontPadding = false)
-                )
-            )
-            Text(
-                text = char.toString(),
-                color = digitColor,
-                fontSize = 312.sp,
-                lineHeight = 312.sp,
-                fontFamily = FontFamily.SansSerif,
-                fontWeight = FontWeight.Black,
-                maxLines = 1,
-                softWrap = false,
-                style = TextStyle(
-                    fontFeatureSettings = "tnum",
-                    platformStyle = PlatformTextStyle(includeFontPadding = false),
-                    shadow = if (isPerformanceMode) null else Shadow(
-                        color = activeGlow,
-                        offset = Offset(0f, 4f),
-                        blurRadius = 26f
+            // Trim empty font-metric padding above cap-height and below baseline so digits sit
+            // dead-center across the mechanical horizontal split line (50% top / 50% bottom).
+            Box(
+                modifier = Modifier.layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints)
+                    val baseline = placeable[FirstBaseline]
+                    if (baseline == AlignmentLine.Unspecified) {
+                        layout(placeable.width, placeable.height) {
+                            placeable.placeRelative(0, 0)
+                        }
+                    } else {
+                        val fontSizePx = digitFontSize.toPx()
+                        val visualTop = (baseline - fontSizePx * 0.73f).roundToInt().coerceAtLeast(0)
+                        val visualBottom = (baseline + fontSizePx * 0.02f).roundToInt().coerceAtMost(placeable.height)
+                        val tightHeight = (visualBottom - visualTop).coerceAtLeast(1)
+                        layout(placeable.width, tightHeight) {
+                            placeable.placeRelative(0, -visualTop)
+                        }
+                    }
+                }
+            ) {
+                Text(
+                    text = char.toString(),
+                    color = digitColor,
+                    fontSize = digitFontSize,
+                    lineHeight = digitFontSize,
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 1,
+                    softWrap = false,
+                    style = TextStyle(
+                        fontFeatureSettings = "tnum",
+                        drawStyle = Stroke(
+                            width = 8f,
+                            join = StrokeJoin.Round
+                        ),
+                        platformStyle = PlatformTextStyle(includeFontPadding = false)
                     )
                 )
-            )
+                Text(
+                    text = char.toString(),
+                    color = digitColor,
+                    fontSize = digitFontSize,
+                    lineHeight = digitFontSize,
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 1,
+                    softWrap = false,
+                    style = TextStyle(
+                        fontFeatureSettings = "tnum",
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        shadow = if (isPerformanceMode) null else Shadow(
+                            color = activeGlow,
+                            offset = Offset(0f, 4f),
+                            blurRadius = 26f
+                        )
+                    )
+                )
+            }
         }
     }
 
@@ -188,7 +251,7 @@ fun FlipDigitCard(
             .clip(outerShape)
             .background(palette.bgPrimary)
             .border(2.5.dp, borderColor, outerShape)
-            .padding(2.dp)
+            .padding(cardPadding)
     ) {
         Box(
             modifier = Modifier
@@ -236,6 +299,7 @@ fun FlipDigitCard(
                             transformOrigin = TransformOrigin(0.5f, 1.0f)
                             rotationX = -90f * localT
                             cameraDistance = 18f * density
+                            clip = true
                         }
                         .clipToBounds()
                         .background(topFlapBrush)
@@ -261,6 +325,7 @@ fun FlipDigitCard(
                             transformOrigin = TransformOrigin(0.5f, 0.0f)
                             rotationX = 90f * (1f - localT)
                             cameraDistance = 18f * density
+                            clip = true
                         }
                         .clipToBounds()
                         .background(bottomFlapBrush)
