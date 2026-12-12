@@ -651,21 +651,44 @@ fun InfoAndPhbiSettingsTab(
                                 }
                             }
                         )
-                        HybridNumberStepper(
-                            label = "Ukuran Font Isi (Default: 100%)",
-                            value = item.fontScale,
-                            min = 60,
-                            max = 160,
-                            step = 5,
-                            unit = "%",
-                            onValueChange = { v ->
-                                actions.onUpdateSettings { prev ->
-                                    val list = prev.mosqueInfoList.toMutableList()
-                                    list[idx] = item.copy(fontScale = v)
-                                    prev.copy(mosqueInfoList = list)
-                                }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            HybridNumberStepper(
+                                label = "Ukuran Font Isi (Default: 100%)",
+                                value = item.fontScale.coerceIn(60, 160),
+                                min = 60,
+                                max = 160,
+                                step = 5,
+                                unit = "%",
+                                onValueChange = { v ->
+                                    actions.onUpdateSettings { prev ->
+                                        val list = prev.mosqueInfoList.toMutableList()
+                                        if (idx in list.indices) {
+                                            list[idx] = list[idx].copy(fontScale = v)
+                                        }
+                                        prev.copy(mosqueInfoList = list)
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (item.fontScale.coerceIn(60, 160) != 100) {
+                                HybridButton(
+                                    label = "Default",
+                                    onClick = {
+                                        actions.onUpdateSettings { prev ->
+                                            val list = prev.mosqueInfoList.toMutableList()
+                                            if (idx in list.indices) {
+                                                list[idx] = list[idx].copy(fontScale = 100)
+                                            }
+                                            prev.copy(mosqueInfoList = list)
+                                        }
+                                    }
+                                )
                             }
-                        )
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             HybridButton(
                                 label = if (item.enabled) "AKTIF" else "NONAKTIF",
@@ -776,17 +799,32 @@ fun InfoAndPhbiSettingsTab(
                     )
                 }
 
-                HybridNumberStepper(
-                    label = "Ukuran Font Puasa Sunnah (Default: 100%)",
-                    value = infoCfg.sunnahFastingFontScale,
-                    min = 60,
-                    max = 160,
-                    step = 5,
-                    unit = "%",
-                    onValueChange = { v ->
-                        actions.onUpdateSettings { it.copy(infoSettings = it.infoSettings.copy(sunnahFastingFontScale = v)) }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    HybridNumberStepper(
+                        label = "Ukuran Font Puasa Sunnah (Default: 100%)",
+                        value = infoCfg.sunnahFastingFontScale.coerceIn(60, 160),
+                        min = 60,
+                        max = 160,
+                        step = 5,
+                        unit = "%",
+                        onValueChange = { v ->
+                            actions.onUpdateSettings { it.copy(infoSettings = it.infoSettings.copy(sunnahFastingFontScale = v)) }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (infoCfg.sunnahFastingFontScale.coerceIn(60, 160) != 100) {
+                        HybridButton(
+                            label = "Default",
+                            onClick = {
+                                actions.onUpdateSettings { it.copy(infoSettings = it.infoSettings.copy(sunnahFastingFontScale = 100)) }
+                            }
+                        )
                     }
-                )
+                }
 
                 infoCfg.islamicEvents.forEachIndexed { idx, ev ->
                     Column(
@@ -929,21 +967,44 @@ fun InfoAndPhbiSettingsTab(
                             }
                         }
 
-                        HybridNumberStepper(
-                            label = "Ukuran Font Agenda / PHBI (Default: 100%)",
-                            value = ev.fontScale,
-                            min = 60,
-                            max = 160,
-                            step = 5,
-                            unit = "%",
-                            onValueChange = { v ->
-                                actions.onUpdateSettings { prev ->
-                                    val list = prev.infoSettings.islamicEvents.toMutableList()
-                                    list[idx] = ev.copy(fontScale = v)
-                                    prev.copy(infoSettings = prev.infoSettings.copy(islamicEvents = list))
-                                }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            HybridNumberStepper(
+                                label = "Ukuran Font Agenda / PHBI (Default: 100%)",
+                                value = ev.fontScale.coerceIn(60, 160),
+                                min = 60,
+                                max = 160,
+                                step = 5,
+                                unit = "%",
+                                onValueChange = { v ->
+                                    actions.onUpdateSettings { prev ->
+                                        val list = prev.infoSettings.islamicEvents.toMutableList()
+                                        if (idx in list.indices) {
+                                            list[idx] = list[idx].copy(fontScale = v)
+                                        }
+                                        prev.copy(infoSettings = prev.infoSettings.copy(islamicEvents = list))
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (ev.fontScale.coerceIn(60, 160) != 100) {
+                                HybridButton(
+                                    label = "Default",
+                                    onClick = {
+                                        actions.onUpdateSettings { prev ->
+                                            val list = prev.infoSettings.islamicEvents.toMutableList()
+                                            if (idx in list.indices) {
+                                                list[idx] = list[idx].copy(fontScale = 100)
+                                            }
+                                            prev.copy(infoSettings = prev.infoSettings.copy(islamicEvents = list))
+                                        }
+                                    }
+                                )
                             }
-                        )
+                        }
                     }
                 }
             }

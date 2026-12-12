@@ -135,6 +135,7 @@ object BackupRestoreManager {
                                         )
                                         totalExtractedBytes += copied
                                         fos.flush()
+                                        runCatching { fos.fd.sync() }
                                     }
                                 }
                             }

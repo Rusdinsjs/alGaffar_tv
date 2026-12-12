@@ -42,7 +42,12 @@ class SettingsRepository(
 
     private fun loadInitialFromDisk(): AppStateSettings {
         val primary = tryReadSettingsFile(storageFile)
-        if (primary != null) return primary
+        if (primary != null) {
+            if (tryReadSettingsFile(backupFile) == null) {
+                runCatching { writeAtomicWithSync(backupFile, jsonSerializer.encodeToString(primary)) }
+            }
+            return primary
+        }
 
         // Preserve corrupted primary file for diagnostics (capped at 3 latest files) before falling back to `.bak`
         if (storageFile.exists() && storageFile.length() > 0L) {

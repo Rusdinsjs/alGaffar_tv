@@ -64,14 +64,16 @@ class HijriCalculatorTest {
                 name = "Rapat DKM Masjid",
                 type = "gregorian",
                 gregorianDate = "2026-05-15",
-                enabled = true
+                enabled = true,
+                fontScale = 125
             ),
             id.algaffar.jwstv.domain.model.CustomIslamicEventItem(
                 id = "c-1",
                 name = "Tabligh Akbar",
                 type = "custom",
                 customSubtitle = "Ahad Ba'da Subuh",
-                enabled = true
+                enabled = true,
+                fontScale = 85
             ),
             id.algaffar.jwstv.domain.model.CustomIslamicEventItem(
                 id = "d-1",
@@ -93,11 +95,13 @@ class HijriCalculatorTest {
         val gregorianEvent = events.firstOrNull { it.name == "Rapat DKM Masjid" }
         assertTrue("Expected Gregorian event to be matched", gregorianEvent != null)
         assertEquals(5, gregorianEvent?.daysUntil)
+        assertEquals(125, gregorianEvent?.fontScale)
 
         val customEvent = events.firstOrNull { it.name == "Tabligh Akbar" }
         assertTrue("Expected Custom event to be included", customEvent != null)
         assertEquals(-1, customEvent?.daysUntil)
         assertEquals("Ahad Ba'da Subuh", customEvent?.customSubtitle)
+        assertEquals(85, customEvent?.fontScale)
 
         assertTrue("Disabled event should be excluded", events.none { it.name == "Agenda Nonaktif" })
     }

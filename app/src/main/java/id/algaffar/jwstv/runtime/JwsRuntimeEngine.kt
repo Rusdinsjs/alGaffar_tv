@@ -2285,6 +2285,7 @@ class JwsRuntimeEngine(
                     val title = payload.stringArg("title").orEmpty().ifBlank { "INFO MASJID" }
                     val subtitle = payload.stringArg("subtitle").orEmpty()
                     val content = payload.stringArg("content").orEmpty()
+                    val fontScale = (payload.intArg("fontScale") ?: 100).coerceIn(60, 160)
                     if (content.isNotBlank()) {
                         updateSettings { prev ->
                             prev.copy(
@@ -2293,7 +2294,8 @@ class JwsRuntimeEngine(
                                     title = title,
                                     content = content,
                                     subtitle = subtitle,
-                                    enabled = true
+                                    enabled = true,
+                                    fontScale = fontScale
                                 )
                             )
                         }
@@ -2324,11 +2326,13 @@ class JwsRuntimeEngine(
 
                 "update_info_settings" -> {
                     val enableSunnah = payload.booleanArg("enableSunnahFasting")
+                    val sunnahFontScale = payload.intArg("sunnahFastingFontScale")?.coerceIn(60, 160)
                     val lookahead = payload.intArg("lookaheadDays")?.coerceIn(7, 365)
                     updateSettings { prev ->
                         prev.copy(
                             infoSettings = prev.infoSettings.copy(
                                 enableSunnahFasting = enableSunnah ?: prev.infoSettings.enableSunnahFasting,
+                                sunnahFastingFontScale = sunnahFontScale ?: prev.infoSettings.sunnahFastingFontScale,
                                 lookaheadDays = lookahead ?: prev.infoSettings.lookaheadDays
                             )
                         )
@@ -2367,6 +2371,7 @@ class JwsRuntimeEngine(
                         prev.copy(
                             infoSettings = id.algaffar.jwstv.domain.model.InfoDisplaySettings(
                                 enableSunnahFasting = true,
+                                sunnahFastingFontScale = 100,
                                 lookaheadDays = 60,
                                 islamicEvents = id.algaffar.jwstv.domain.model.InfoDisplaySettings.defaultIslamicEvents()
                             )
@@ -2380,6 +2385,7 @@ class JwsRuntimeEngine(
                     val hijriMonth = (payload.intArg("hijriMonth") ?: 1).coerceIn(1, 12)
                     val hijriDay = (payload.intArg("hijriDay") ?: 1).coerceIn(1, 30)
                     val gregorianDate = payload.rawStringArg("gregorianDate").orEmpty()
+                    val fontScale = (payload.intArg("fontScale") ?: 100).coerceIn(60, 160)
                     val ev = id.algaffar.jwstv.domain.model.CustomIslamicEventItem(
                         id = "agenda-${System.currentTimeMillis()}",
                         name = name,
@@ -2387,7 +2393,8 @@ class JwsRuntimeEngine(
                         hijriMonth = hijriMonth,
                         hijriDay = hijriDay,
                         gregorianDate = gregorianDate,
-                        enabled = true
+                        enabled = true,
+                        fontScale = fontScale
                     )
                     updateSettings { prev ->
                         prev.copy(

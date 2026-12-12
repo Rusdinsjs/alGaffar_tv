@@ -350,7 +350,10 @@ class SwitchController(
         preferredPort: String
     ): com.hoho.android.usbserial.driver.UsbSerialDriver {
         val trimmed = preferredPort.trim()
-        if (trimmed.isNotEmpty() && !trimmed.equals("/dev/ttyUSB0", ignoreCase = true)) {
+        if (trimmed.isNotEmpty() &&
+            !trimmed.equals("auto", ignoreCase = true) &&
+            !trimmed.equals("/dev/ttyUSB0", ignoreCase = true)
+        ) {
             drivers.firstOrNull { it.device.deviceName.equals(trimmed, ignoreCase = true) }?.let { return it }
         }
         return drivers.first()
@@ -368,7 +371,10 @@ class SwitchController(
         val trimmed = preferredPort.trim()
         val candidates = allDevices.filter { isUsbHidRelayDevice(it) }
         if (candidates.isEmpty()) return null
-        if (trimmed.isNotEmpty() && !trimmed.equals("/dev/ttyUSB0", ignoreCase = true)) {
+        if (trimmed.isNotEmpty() &&
+            !trimmed.equals("auto", ignoreCase = true) &&
+            !trimmed.equals("/dev/ttyUSB0", ignoreCase = true)
+        ) {
             candidates.firstOrNull { it.deviceName.equals(trimmed, ignoreCase = true) }?.let { return it }
         }
         return candidates.first()

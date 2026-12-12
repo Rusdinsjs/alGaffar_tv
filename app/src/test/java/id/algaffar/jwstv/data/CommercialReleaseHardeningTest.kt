@@ -170,6 +170,14 @@ class CommercialReleaseHardeningTest {
             // Verify corrupted file was quarantined for diagnostics
             val corruptBackups = tempDir.listFiles()?.filter { it.name.contains(".corrupt.") }.orEmpty()
             assertTrue("Expected corrupted file quarantine copy", corruptBackups.isNotEmpty())
+
+            // Delete .bak and verify startup self-healing recreates valid .bak from valid primary
+            val bakFile = tempDir.resolve("jws_settings.json.bak")
+            bakFile.delete()
+            assertTrue(!bakFile.exists())
+            val repo3 = SettingsRepository(primaryFile)
+            assertEquals("MASJID AL-IKHLAS NUSANTARA", repo3.currentSettings.brand.name)
+            assertTrue("Expected startup to self-heal missing .bak mirror", bakFile.exists() && bakFile.length() > 0L)
         } finally {
             tempDir.deleteRecursively()
         }

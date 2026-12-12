@@ -824,6 +824,7 @@ class KtorRemoteServer(
                         put("content", info.content)
                         put("subtitle", info.subtitle)
                         put("enabled", info.enabled)
+                        put("fontScale", info.fontScale)
                     }
                 }
             }
@@ -882,6 +883,7 @@ class KtorRemoteServer(
 
             putJsonObject("infoSettings") {
                 put("enableSunnahFasting", settings.infoSettings.enableSunnahFasting)
+                put("sunnahFastingFontScale", settings.infoSettings.sunnahFastingFontScale)
                 put("lookaheadDays", settings.infoSettings.lookaheadDays)
                 putJsonArray("islamicEvents") {
                     settings.infoSettings.islamicEvents.forEach { ev ->
@@ -893,6 +895,7 @@ class KtorRemoteServer(
                             put("hijriDay", ev.hijriDay)
                             put("gregorianDate", ev.gregorianDate)
                             put("enabled", ev.enabled)
+                            put("fontScale", ev.fontScale)
                         }
                     }
                 }

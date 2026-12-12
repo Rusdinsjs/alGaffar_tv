@@ -330,6 +330,7 @@ object MediaStorageManager {
                         out.write(buffer, 0, read)
                     }
                     out.flush()
+                    runCatching { out.fd.sync() }
                 }
 
                 if (totalWritten == 0L) {
@@ -426,7 +427,11 @@ object MediaStorageManager {
             val targetFile = File(targetDir, finalFileName)
             val tempFile = File(targetDir, "$finalFileName.${System.nanoTime()}.tmp")
             try {
-                tempFile.writeBytes(finalBytes)
+                FileOutputStream(tempFile).use { fos ->
+                    fos.write(finalBytes)
+                    fos.flush()
+                    runCatching { fos.fd.sync() }
+                }
                 if (!tempFile.renameTo(targetFile)) {
                     tempFile.copyTo(targetFile, overwrite = true)
                     tempFile.delete()
