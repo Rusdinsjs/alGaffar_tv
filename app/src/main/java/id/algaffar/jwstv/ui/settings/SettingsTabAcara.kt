@@ -2143,6 +2143,71 @@ private fun LiveChannelSettingsTab(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+private fun UsbDevicePortSelector(
+    selectedPort: String,
+    onSelectPort: (String) -> Unit,
+    onListUsbDevices: () -> List<id.algaffar.jwstv.data.hardware.SwitchController.DetectedUsbDevice>,
+    onRequestPermission: () -> Unit
+) {
+    var devices by remember { mutableStateOf(onListUsbDevices()) }
+    val normalizedSelected = selectedPort.trim()
+    val isAuto = normalizedSelected.isEmpty() ||
+        normalizedSelected.equals("auto", ignoreCase = true) ||
+        normalizedSelected.equals("/dev/ttyUSB0", ignoreCase = true)
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            HybridButton(
+                label = "Deteksi & Minta Izin USB OTG",
+                isPrimary = true,
+                onClick = {
+                    onRequestPermission()
+                    devices = onListUsbDevices()
+                }
+            )
+            HybridButton(
+                label = "Refresh Port USB (${devices.size})",
+                onClick = { devices = onListUsbDevices() }
+            )
+        }
+
+        Text(
+            text = if (devices.isEmpty()) {
+                "Tidak ada perangkat USB Relay / Serial terdeteksi. Colokkan kabel USB lalu tekan Refresh."
+            } else {
+                "Pilih Port USB Terdeteksi (${devices.size} perangkat):"
+            },
+            color = if (devices.isEmpty()) Color(0xFFFBBF24) else Color.White.copy(alpha = 0.75f),
+            fontSize = 13.sp
+        )
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            HybridButton(
+                label = "Otomatis (Port Pertama)",
+                isPrimary = isAuto,
+                onClick = { onSelectPort("") }
+            )
+            devices.forEach { dev ->
+                val isSelected = normalizedSelected.equals(dev.portId, ignoreCase = true)
+                val permBadge = if (dev.hasPermission) "✓ Izin OK" else "Perlu Izin"
+                HybridButton(
+                    label = "${dev.label} [$permBadge]",
+                    isPrimary = isSelected,
+                    onClick = { onSelectPort(dev.portId) }
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 fun SwitchHardwareSettingsTab(
     settings: AppStateSettings,
     actions: SettingsActions
@@ -2315,10 +2380,13 @@ fun SwitchHardwareSettingsTab(
                     title = "Koneksi USB Relay (HID Plug & Play)",
                     subtitle = "Langsung colok kabel USB modul relay ke port USB TV/STB — tanpa WiFi & tanpa atur baudrate"
                 ) {
-                    HybridButton(
-                        label = "Deteksi & Minta Izin USB Relay",
-                        isPrimary = true,
-                        onClick = actions.onRequestUsbPermission
+                    UsbDevicePortSelector(
+                        selectedPort = sw.usbPort,
+                        onSelectPort = { port ->
+                            actions.onUpdateSettings { it.copy(switchSettings = it.switchSettings.copy(usbPort = port)) }
+                        },
+                        onListUsbDevices = actions.onListUsbDevices,
+                        onRequestPermission = actions.onRequestUsbPermission
                     )
                     Text(
                         text = "Mode Plug & Play Aktif (USB HID / LCUS): Otomatis terhubung saat modul USB Relay terpasang.",
@@ -2414,15 +2482,18 @@ fun SwitchHardwareSettingsTab(
                             }
                         }
                     } else {
-                        HybridButton(
-                            label = "Deteksi & Minta Izin USB Serial OTG",
-                            isPrimary = true,
-                            onClick = actions.onRequestUsbPermission
+                        UsbDevicePortSelector(
+                            selectedPort = sw.usbPort,
+                            onSelectPort = { port ->
+                                actions.onUpdateSettings { it.copy(switchSettings = it.switchSettings.copy(usbPort = port)) }
+                            },
+                            onListUsbDevices = actions.onListUsbDevices,
+                            onRequestPermission = actions.onRequestUsbPermission
                         )
                         HybridTextInput(
-                            label = "Port USB (Opsional, kosongkan untuk otomatis)",
+                            label = "Port USB Manual (Opsional, kosongkan untuk otomatis)",
                             value = sw.usbPort,
-                            placeholder = "/dev/ttyUSB0",
+                            placeholder = "/dev/ttyUSB0 atau /dev/bus/usb/...",
                             onValueChange = { v -> actions.onUpdateSettings { it.copy(switchSettings = it.switchSettings.copy(usbPort = v)) } }
                         )
                         HybridSegmentedRow(

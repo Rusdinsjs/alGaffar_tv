@@ -109,6 +109,7 @@ class MainViewModel(
     fun resetSuperadminPin(newPin: String) = engine.resetSuperadminPin(newPin)
     fun upgradeUserPinHash(userId: String, rawPin: String) = engine.upgradeUserPinHash(userId, rawPin)
     fun requestUsbRelayPermission() = engine.requestUsbRelayPermission()
+    fun listDetectedUsbDevices() = engine.listDetectedUsbDevices()
     fun provisionRelayWifiConfig() = engine.provisionRelayWifiConfig()
     fun handleUsbPermissionBroadcast(granted: Boolean, deviceName: String?) =
         engine.handleUsbPermissionBroadcast(granted, deviceName)

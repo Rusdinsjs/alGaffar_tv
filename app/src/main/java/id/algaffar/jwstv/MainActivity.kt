@@ -1061,6 +1061,7 @@ class MainActivity : ComponentActivity() {
                 onResetSuperadminPin = { viewModel.resetSuperadminPin(it) },
                 onUpgradeUserPinHash = { id, pin -> viewModel.upgradeUserPinHash(id, pin) },
                 onRequestUsbPermission = { viewModel.requestUsbRelayPermission() },
+                onListUsbDevices = { viewModel.listDetectedUsbDevices() },
                 onProvisionRelayWifiConfig = { viewModel.provisionRelayWifiConfig() },
                 onReopenOnboarding = {
                     isSettingsModalOpen = false

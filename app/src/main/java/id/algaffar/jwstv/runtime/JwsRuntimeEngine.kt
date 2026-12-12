@@ -615,6 +615,8 @@ class JwsRuntimeEngine(
         }
     }
 
+    fun listDetectedUsbDevices() = switchController.listDetectedUsbDevices()
+
     fun provisionRelayWifiConfig() {
         engineScope.launch {
             val sw = settingsRepository.currentSettings.switchSettings

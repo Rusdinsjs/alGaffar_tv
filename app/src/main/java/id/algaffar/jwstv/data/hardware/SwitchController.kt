@@ -396,6 +396,55 @@ class SwitchController(
         return false
     }
 
+    data class DetectedUsbDevice(
+        val portId: String,
+        val label: String,
+        val kind: String,
+        val hasPermission: Boolean
+    )
+
+    /**
+     * Scans all attached USB HID Relay and USB Serial OTG devices currently visible to Android UsbManager.
+     */
+    fun listDetectedUsbDevices(): List<DetectedUsbDevice> {
+        val appContext = context ?: return emptyList()
+        val usbManager = appContext.getSystemService(Context.USB_SERVICE) as? UsbManager ?: return emptyList()
+
+        val result = linkedMapOf<String, DetectedUsbDevice>()
+
+        val allDevices = usbManager.deviceList?.values ?: emptyList()
+        for (device in allDevices) {
+            if (isUsbHidRelayDevice(device)) {
+                val vidPid = String.format("%04X:%04X", device.vendorId, device.productId)
+                val name = device.productName?.takeIf { it.isNotBlank() } ?: "USB HID Relay"
+                result[device.deviceName] = DetectedUsbDevice(
+                    portId = device.deviceName,
+                    label = "$name ($vidPid) — ${device.deviceName}",
+                    kind = "USB HID",
+                    hasPermission = usbManager.hasPermission(device)
+                )
+            }
+        }
+
+        val drivers = runCatching { UsbSerialProber.getDefaultProber().findAllDrivers(usbManager) }
+            .getOrDefault(emptyList())
+        for (driver in drivers) {
+            val device = driver.device
+            if (!result.containsKey(device.deviceName)) {
+                val vidPid = String.format("%04X:%04X", device.vendorId, device.productId)
+                val name = device.productName?.takeIf { it.isNotBlank() } ?: "USB Serial"
+                result[device.deviceName] = DetectedUsbDevice(
+                    portId = device.deviceName,
+                    label = "$name ($vidPid) — ${device.deviceName}",
+                    kind = "USB Serial",
+                    hasPermission = usbManager.hasPermission(device)
+                )
+            }
+        }
+
+        return result.values.toList()
+    }
+
     /**
      * Checks if a supported USB Relay module — either USB HID (`USB-Relay-2` / DCTTECH / WCH / LCUS)
      * or USB Serial (`CH340 / CP210x / FTDI / PL2303`) — is attached, and requests Android USB Host permission.

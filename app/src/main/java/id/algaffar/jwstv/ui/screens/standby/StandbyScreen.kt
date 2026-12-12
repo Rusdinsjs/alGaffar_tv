@@ -58,6 +58,7 @@ fun StandbyScreen(
     val isVerticalLeft = (effectiveLayout == LayoutPosition.VERTICAL_LEFT)
     var activeMainSlideType by remember { mutableStateOf<String?>(null) }
     val hideHeaderClock = isClockSuppressedBySlide(activeMainSlideType)
+    val showDateInClockSlot = hideHeaderClock && (settings.brand.showMasehiDate || settings.brand.showHijriDate)
 
     Box(
         modifier = modifier.size(width = 1920.dp, height = 1080.dp)
@@ -70,11 +71,18 @@ fun StandbyScreen(
                 modifier = Modifier.size(width = 1920.dp, height = 180.dp)
             ) {
                 if (isVerticalLeft) {
-                    // Vertical Left: 1. Jam/Clock (480dp) -> 2. Header (Tanggal, Identitas {Nama/Alamat, Logo}) (1440dp)
+                    // Vertical Left: 1. Jam/Clock (or Date when Clock hidden) (480dp) -> 2. Header (1440dp)
                     if (!hideHeaderClock) {
                         HeaderClockCard(
                             now = snapshot.now,
                             clockStyle = settings.brand.clockStyle,
+                            modifier = Modifier.size(width = 480.dp, height = 180.dp)
+                        )
+                    } else if (showDateInClockSlot) {
+                        HeaderDateCard(
+                            now = snapshot.now,
+                            brand = settings.brand,
+                            hijriDate = snapshot.hijriDate,
                             modifier = Modifier.size(width = 480.dp, height = 180.dp)
                         )
                     } else {
@@ -88,10 +96,11 @@ fun StandbyScreen(
                         isReversed = true,
                         isLogoMenuOpen = isLogoMenuOpen,
                         onLogoClick = onToggleLogoMenu,
+                        showDate = !hideHeaderClock,
                         modifier = Modifier.size(width = 1440.dp, height = 180.dp)
                     )
                 } else {
-                    // Horizontal & Vertical Right: 1. Header (Identitas {Logo, Nama/Alamat}, Tanggal) (1440dp) -> 2. Jam/Clock (480dp)
+                    // Horizontal & Vertical Right: 1. Header (1440dp) -> 2. Jam/Clock (or Date when Clock hidden) (480dp)
                     HeaderBar(
                         now = snapshot.now,
                         brand = settings.brand,
@@ -100,12 +109,20 @@ fun StandbyScreen(
                         isReversed = false,
                         isLogoMenuOpen = isLogoMenuOpen,
                         onLogoClick = onToggleLogoMenu,
+                        showDate = !hideHeaderClock,
                         modifier = Modifier.size(width = 1440.dp, height = 180.dp)
                     )
                     if (!hideHeaderClock) {
                         HeaderClockCard(
                             now = snapshot.now,
                             clockStyle = settings.brand.clockStyle,
+                            modifier = Modifier.size(width = 480.dp, height = 180.dp)
+                        )
+                    } else if (showDateInClockSlot) {
+                        HeaderDateCard(
+                            now = snapshot.now,
+                            brand = settings.brand,
+                            hijriDate = snapshot.hijriDate,
                             modifier = Modifier.size(width = 480.dp, height = 180.dp)
                         )
                     } else {

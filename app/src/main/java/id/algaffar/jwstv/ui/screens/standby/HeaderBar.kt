@@ -92,6 +92,7 @@ fun HeaderBar(
     isLogoMenuOpen: Boolean = false,
     onLogoClick: () -> Unit,
     showAddress: Boolean = true,
+    showDate: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     // Only extract LocalDate (changes once per day, not every second) so HeaderBarInner
@@ -105,6 +106,7 @@ fun HeaderBar(
         isLogoMenuOpen = isLogoMenuOpen,
         onLogoClick = onLogoClick,
         showAddress = showAddress,
+        showDate = showDate,
         modifier = modifier
     )
 }
@@ -119,6 +121,7 @@ private fun HeaderBarInner(
     isLogoMenuOpen: Boolean,
     onLogoClick: () -> Unit,
     showAddress: Boolean,
+    showDate: Boolean,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalJwsTheme.current
@@ -206,24 +209,28 @@ private fun HeaderBarInner(
                     isMenuOpen = isLogoMenuOpen,
                     onLogoClick = onLogoClick,
                     showAddress = showAddress,
-                    modifier = Modifier.weight(1.04f)
+                    modifier = if (showDate) Modifier.weight(1.04f) else Modifier.fillMaxWidth()
                 )
-                HeaderDateBlock(
-                    masehiDateText = masehiDateText,
-                    brand = brand,
-                    hijriDate = hijriDate,
-                    alignStart = false,
-                    modifier = Modifier.weight(0.96f)
-                )
+                if (showDate) {
+                    HeaderDateBlock(
+                        masehiDateText = masehiDateText,
+                        brand = brand,
+                        hijriDate = hijriDate,
+                        alignStart = false,
+                        modifier = Modifier.weight(0.96f)
+                    )
+                }
             } else {
                 // VERTICAL_LEFT: 1. Tanggal (Rata Kiri)  ->  2. Identitas (Nama/Alamat, Logo)
-                HeaderDateBlock(
-                    masehiDateText = masehiDateText,
-                    brand = brand,
-                    hijriDate = hijriDate,
-                    alignStart = true,
-                    modifier = Modifier.weight(0.96f)
-                )
+                if (showDate) {
+                    HeaderDateBlock(
+                        masehiDateText = masehiDateText,
+                        brand = brand,
+                        hijriDate = hijriDate,
+                        alignStart = true,
+                        modifier = Modifier.weight(0.96f)
+                    )
+                }
                 MosqueIdentityBlock(
                     brand = brand,
                     assetsRootDir = assetsRootDir,
@@ -231,7 +238,7 @@ private fun HeaderBarInner(
                     isMenuOpen = isLogoMenuOpen,
                     onLogoClick = onLogoClick,
                     showAddress = showAddress,
-                    modifier = Modifier.weight(1.04f)
+                    modifier = if (showDate) Modifier.weight(1.04f) else Modifier.fillMaxWidth()
                 )
             }
         }
@@ -257,6 +264,78 @@ fun HeaderClockCard(
             .size(width = 480.dp, height = 180.dp)
             .padding(4.dp)
     )
+}
+
+/**
+ * Dedicated Date Card (`480 x 180 dp`) that replaces [HeaderClockCard] when the header clock
+ * is suppressed (e.g., while the Big Analog Clock slide is active).
+ */
+@Composable
+fun HeaderDateCard(
+    now: ZonedDateTime,
+    brand: BrandSettings,
+    hijriDate: HijriDateInfo,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalJwsTheme.current
+    val masehiDate = now.toLocalDate()
+    val masehiFormatter = remember {
+        DateTimeFormatter.ofPattern("EEEE, dd MMMM yyyy", Locale("id", "ID"))
+    }
+    val masehiDateText = remember(masehiDate) { masehiDate.format(masehiFormatter) }
+
+    Column(
+        modifier = modifier
+            .size(width = 480.dp, height = 180.dp)
+            .padding(4.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(palette.bgCard.copy(alpha = 0.90f))
+            .border(1.5.dp, palette.border, RoundedCornerShape(18.dp))
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
+    ) {
+        if (brand.showMasehiDate) {
+            Text(
+                text = masehiDateText,
+                color = palette.textPrimary,
+                fontSize = 30.sp,
+                lineHeight = 34.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                style = TextStyle(
+                    platformStyle = PlatformTextStyle(includeFontPadding = false)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        if (brand.showHijriDate) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.accent.copy(alpha = 0.18f))
+                    .border(1.5.dp, palette.accent.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = hijriDate.formatted,
+                    color = palette.accent,
+                    fontSize = 28.sp,
+                    lineHeight = 32.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    style = TextStyle(
+                        platformStyle = PlatformTextStyle(includeFontPadding = false)
+                    )
+                )
+            }
+        }
+    }
 }
 
 /**
