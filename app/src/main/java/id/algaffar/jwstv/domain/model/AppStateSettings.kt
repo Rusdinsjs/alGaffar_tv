@@ -1713,7 +1713,8 @@ data class InfoCardItem(
     val title: String = "",
     val content: String = "",
     val subtitle: String = "",
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    val fontScale: Int = 100
 )
 
 @Serializable
@@ -1725,12 +1726,14 @@ data class CustomIslamicEventItem(
     val hijriDay: Int = 1,
     val gregorianDate: String = "",
     val customSubtitle: String = "",
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    val fontScale: Int = 100
 )
 
 @Serializable
 data class InfoDisplaySettings(
     val enableSunnahFasting: Boolean = true,
+    val sunnahFastingFontScale: Int = 100,
     val lookaheadDays: Int = 60,
     val islamicEvents: List<CustomIslamicEventItem> = defaultIslamicEvents()
 ) {

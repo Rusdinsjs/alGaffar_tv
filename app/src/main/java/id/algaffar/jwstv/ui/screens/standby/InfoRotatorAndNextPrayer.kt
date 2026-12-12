@@ -77,7 +77,8 @@ private data class RotatorSlideUi(
     val subtitle: String,
     val icon: ImageVector,
     val iconColor: Color,
-    val badgeTone: RotatorBadgeTone
+    val badgeTone: RotatorBadgeTone,
+    val fontScale: Int = 100
 )
 
 private data class BadgeColorSpec(
@@ -131,9 +132,9 @@ private data class ContentTypographySpec(
  * Auto-scaling font size helper mirroring `getFontSizeClass` in `InfoRotator.tsx`
  * for the `480 x 225 dp` card slot on the `1920 x 1080` logical canvas.
  */
-private fun resolveContentTypography(text: String): ContentTypographySpec {
+private fun resolveContentTypography(text: String, fontScale: Int = 100): ContentTypographySpec {
     val len = text.length
-    return when {
+    val base = when {
         len > 55 -> ContentTypographySpec(fontSize = 18.sp, lineHeight = 23.sp, maxLines = 3)
         len > 40 -> ContentTypographySpec(fontSize = 21.sp, lineHeight = 26.sp, maxLines = 3)
         len > 35 -> ContentTypographySpec(fontSize = 24.sp, lineHeight = 29.sp, maxLines = 2)
@@ -141,6 +142,13 @@ private fun resolveContentTypography(text: String): ContentTypographySpec {
         len > 15 -> ContentTypographySpec(fontSize = 36.sp, lineHeight = 41.sp, maxLines = 2)
         else -> ContentTypographySpec(fontSize = 44.sp, lineHeight = 48.sp, maxLines = 2)
     }
+    val clampedScale = fontScale.coerceIn(60, 160)
+    if (clampedScale == 100) return base
+    val factor = clampedScale / 100f
+    return base.copy(
+        fontSize = (base.fontSize.value * factor).sp,
+        lineHeight = (base.lineHeight.value * factor).sp
+    )
 }
 
 /**
@@ -213,7 +221,7 @@ private fun InfoRotatorCardFrame(
                     .padding(16.dp)
             ) { item ->
                 val badgeColors = badgeColorsFor(item.badgeTone, palette.isLight)
-                val typography = resolveContentTypography(item.content)
+                val typography = resolveContentTypography(item.content, item.fontScale)
                 val contentTextColor = if (palette.isLight) palette.textPrimary else Color.White
 
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -338,13 +346,14 @@ fun MosqueInfoRotatorCard(
     val slides = remember(infoItems) {
         infoItems.filter { it.enabled }.map { item ->
             RotatorSlideUi(
-                key = "info-${item.id}-${item.title}-${item.content}",
+                key = "info-${item.id}-${item.title}-${item.content}-${item.fontScale}",
                 title = item.title.ifBlank { "INFO MASJID" },
                 content = item.content,
                 subtitle = item.subtitle,
                 icon = Icons.AutoMirrored.Filled.MenuBook,
                 iconColor = Color(0xFF22D3EE), // Tailwind cyan-400
-                badgeTone = RotatorBadgeTone.CYAN
+                badgeTone = RotatorBadgeTone.CYAN,
+                fontScale = item.fontScale
             )
         }
     }
@@ -367,12 +376,13 @@ fun IslamicFastingAndPhbiRotatorCard(
     fastingInfo: FastingInfoSummary,
     upcomingEvents: List<IslamicEventItem>,
     enableSunnahFasting: Boolean = true,
+    sunnahFastingFontScale: Int = 100,
     isRamadhanMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalJwsTheme.current
 
-    val slides = remember(fastingInfo, upcomingEvents, enableSunnahFasting, isRamadhanMode) {
+    val slides = remember(fastingInfo, upcomingEvents, enableSunnahFasting, sunnahFastingFontScale, isRamadhanMode) {
         buildList {
             // 1. Sunnah Fasting Info (Today takes priority over Tomorrow; never shows "Tidak ada puasa")
             if (enableSunnahFasting) {
@@ -388,13 +398,14 @@ fun IslamicFastingAndPhbiRotatorCard(
                     if (!isRamadhanMode || forceShowSyawal) {
                         add(
                             RotatorSlideUi(
-                                key = "fasting-${if (isToday) "today" else "tomorrow"}-$fastingName",
+                                key = "fasting-${if (isToday) "today" else "tomorrow"}-$fastingName-$sunnahFastingFontScale",
                                 title = if (isToday) "PUASA HARI INI" else "PUASA BESOK",
                                 content = fastingName,
                                 subtitle = if (isToday) "Sedang Berlangsung" else "Besok",
                                 icon = Icons.Default.NightsStay,
                                 iconColor = Color(0xFF34D399), // Tailwind emerald-400
-                                badgeTone = if (isToday) RotatorBadgeTone.EMERALD else RotatorBadgeTone.AMBER
+                                badgeTone = if (isToday) RotatorBadgeTone.EMERALD else RotatorBadgeTone.AMBER,
+                                fontScale = sunnahFastingFontScale
                             )
                         )
                     }
@@ -414,13 +425,14 @@ fun IslamicFastingAndPhbiRotatorCard(
 
                 add(
                     RotatorSlideUi(
-                        key = "event-${event.name}-${event.daysUntil}-${event.customSubtitle}",
+                        key = "event-${event.name}-${event.daysUntil}-${event.customSubtitle}-${event.fontScale}",
                         title = if (event.daysUntil == 0) "INFO TERKINI" else "AGENDA ISLAMI",
                         content = event.name,
                         subtitle = subtitle,
                         icon = Icons.Default.Star,
                         iconColor = Color(0xFFFBBF24), // Tailwind amber-400
-                        badgeTone = badgeTone
+                        badgeTone = badgeTone,
+                        fontScale = event.fontScale
                     )
                 )
             }

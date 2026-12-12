@@ -41,7 +41,8 @@ data class IslamicEventItem(
     val gregorianDate: LocalDate,
     val daysUntil: Int,
     val customSubtitle: String = "",
-    val type: String = "hijri"
+    val type: String = "hijri",
+    val fontScale: Int = 100
 )
 
 /**
@@ -302,7 +303,8 @@ class HijriCalculator {
                                 hijriDay = hijri.day,
                                 gregorianDate = candidateDate,
                                 daysUntil = offset,
-                                type = ev.type
+                                type = ev.type,
+                                fontScale = ev.fontScale
                             )
                         )
                     }
@@ -322,7 +324,8 @@ class HijriCalculator {
                     gregorianDate = startDate,
                     daysUntil = -1,
                     customSubtitle = ev.customSubtitle.ifBlank { "Agenda Masjid" },
-                    type = "custom"
+                    type = "custom",
+                    fontScale = ev.fontScale
                 )
             )
         }

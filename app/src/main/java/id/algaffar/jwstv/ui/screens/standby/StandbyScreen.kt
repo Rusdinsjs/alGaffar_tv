@@ -247,6 +247,7 @@ private fun StandbyInfoAndNextPrayerGroup(
             fastingInfo = snapshot.fastingInfo,
             upcomingEvents = snapshot.upcomingEvents,
             enableSunnahFasting = settings.infoSettings.enableSunnahFasting,
+            sunnahFastingFontScale = settings.infoSettings.sunnahFastingFontScale,
             isRamadhanMode = settings.ramadhan.isRamadhan,
             modifier = Modifier.size(width = 480.dp, height = 225.dp)
         )
